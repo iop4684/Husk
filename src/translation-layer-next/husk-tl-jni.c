@@ -497,6 +497,53 @@ void tl_jni_clear(void) { t_pending = NULL; }
 static void jni_ExceptionDescribe(void *env);
 static jvalue g_zero;
 
+/*
+ * A game's own helper that reports its version, such as an updater's versionCode(Activity) (Rogue Heroes'
+ * com.rogueheroes.cdn.Updater): the APK's DEX has it, but under a native driver nothing runs its bytecode, and the zero it
+ * would get reads as "installed version 0". Measured against the minimum its server will serve, that is a forced update.
+ * Such a helper asks PackageManager for the app's own version, so it is answered from the manifest, as PackageInfo is here.
+ * Only the app's own classes, a getter named for a version code (int or long) or a version name (String), and arguments
+ * that cannot name another package (none, or a Context or Activity).
+ */
+int tl_hle_version_code(void);
+const char *tl_hle_version_name(void);
+static bool lower_has(const char *s, const char *needle)
+{
+    char b[128]; size_t i = 0;
+    for (; s[i] && i + 1 < sizeof b; i++) b[i] = (char)((s[i] >= 'A' && s[i] <= 'Z') ? s[i] + 32 : s[i]);
+    b[i] = 0;
+    return strstr(b, needle) != NULL;
+}
+static bool app_version_answer(tl_jmeth *m, jvalue *out)
+{
+    static const char *const framework[] = { "android/", "java/", "javax/", "dalvik/", "kotlin/", "com/android/", "com/google/android/" };
+    const char *cls = m->cls && m->cls->name ? m->cls->name : "";
+    for (size_t i = 0; i < sizeof framework / sizeof *framework; i++) if (!strncmp(cls, framework[i], strlen(framework[i]))) return false;
+    bool code = (m->retk == 'I' || m->retk == 'J') && lower_has(m->name, "versioncode");
+    bool name = m->retk == 'L' && lower_has(m->name, "versionname") && strstr(m->sig, ")Ljava/lang/String;");
+    if (!code && !name) return false;
+    /* arguments: none, or only a Context / Activity / Application (the app asking about itself) */
+    const char *p = m->sig + 1;
+    while (*p && *p != ')') {
+        if (strncmp(p, "Landroid/app/Activity;", 22) && strncmp(p, "Landroid/content/Context;", 25) && strncmp(p, "Landroid/app/Application;", 25)) return false;
+        p = strchr(p, ';'); if (!p) return false; p++;
+    }
+    out->j = 0;
+    if (code) {
+        int vc = tl_hle_version_code();
+        if (vc <= 0) return false;
+        if (m->retk == 'J') out->j = vc; else out->i = vc;
+        if (!m->warned) { m->warned = true; tl_log_line("jni: %s.%s%s: the app's own code is not run here: its versionCode from the manifest, %d", cls, m->name, m->sig, vc); }
+    } else {
+        const char *vn = tl_hle_version_name();
+        if (!vn || !vn[0]) return false;
+        out->l = tl_jni_new_string(vn);
+        if (out->l) tl_jni_ref(out->l);
+        if (!m->warned) { m->warned = true; tl_log_line("jni: %s.%s%s: the app's own code is not run here: its versionName from the manifest, %s", cls, m->name, m->sig, vn); }
+    }
+    return true;
+}
+
 static jvalue invoke(jobj *self, tl_jmeth *m, bool nonvirtual, const jvalue *args)
 {
     /* A host implementation wins over the APK's bytecode: Subway's AnalyticsBridge.SetupWorkerForAppClosed
@@ -553,6 +600,10 @@ static jvalue invoke(jobj *self, tl_jmeth *m, bool nonvirtual, const jvalue *arg
             }
         }
         return g_zero;
+    }
+    {
+        jvalue r;
+        if (app_version_answer(m, &r)) return r;
     }
     if (!m->warned) {
         m->warned = true;

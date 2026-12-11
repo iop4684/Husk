@@ -150,6 +150,9 @@ void husk_cocos_delete_backward(void);
 void husk_cocos_key_down(int keycode);
 void husk_cocos_request_text(void (*cb)(const char *utf8));    /* what the game's text field holds now; cb runs on the GL thread */
 
+/* A message the game shows with one button (EA's NativeDialog: "New Update has sprouted!"), for a game on a native driver. The handler
+ * runs on the game's own thread and shows it; the button only closes it. */
+void husk_native_set_dialog_handler(void (*handler)(const char *title, const char *message, const char *button));
 /* A link the game wants opened (terms of use, social buttons). The handler runs on the game's GL thread. */
 void husk_cocos_set_open_url_handler(void (*handler)(const char *url));
 

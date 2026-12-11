@@ -98,6 +98,7 @@ final class TLUnityUIView: UIView, UIKeyInput {
         stats.isUserInteractionEnabled = false
         stats.text = " "
         if engine == .unity { addSubview(stats) }
+        TLUnityUIView.installDialogHandler()
         if engine == .unity {
             TLUnityUIView.cocosView = self
             TLUnityUIView.installUnityKeyboardHandler()
@@ -604,6 +605,25 @@ final class TLUnityUIView: UIView, UIKeyInput {
     static let appClosedItself = Notification.Name("husk.tl.appClosedItself")
     /// The current translation-layer session was stopped so another app can start.
     static let huskStopPlaying = Notification.Name("husk.stopPlaying")
+
+    /// A message the game shows with one button (EA's NativeDialog, such as a forced update): on Android it covers the game until
+    /// it is answered, so it shows here too instead of only reaching the log. The button only closes it.
+    static func installDialogHandler() {
+        husk_native_set_dialog_handler { title, message, button in
+            let t = title.map { String(cString: $0) } ?? ""
+            let m = message.map { String(cString: $0) } ?? ""
+            let b = button.map { String(cString: $0) } ?? ""
+            DispatchQueue.main.async {
+                HuskLog.log("tl", "the game shows a dialog: \(t)")
+                guard let view = TLUnityUIView.cocosView, let root = view.window?.rootViewController else { return }
+                var top = root
+                while let p = top.presentedViewController { top = p }
+                let alert = UIAlertController(title: t.isEmpty ? nil : t, message: m.isEmpty ? nil : m, preferredStyle: .alert)
+                alert.addAction(UIAlertAction(title: b.isEmpty ? "OK" : b, style: .default))
+                top.present(alert, animated: true)
+            }
+        }
+    }
 
     /// The game's own requests, from its GL thread: 0 toggles, 1 shows, 2 hides.
     static func installKeyboardHandler() {

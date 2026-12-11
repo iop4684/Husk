@@ -700,6 +700,19 @@ static void Dialog_show(tl_jcall *c)
     tl_log_line("DIALOG \"%s\": %s", S(tl_jni_get_field(c->self, "title", "Ljava/lang/String;").l),
                 S(tl_jni_get_field(c->self, "message", "Ljava/lang/String;").l));
 }
+/*
+ * EA's Unity helper (com.ea.unity.nativehelper.ui.NativeDialog, in PvZ Heroes and its mods): a message with one button, such as
+ * "New Update has sprouted!" when a game believes it is out of date. The game waits for it to be answered, so a dialog that only
+ * goes to the log leaves it sitting on its loading screen with nothing to say why: it is shown on the iPhone. The button only
+ * closes it; nothing is reported back to the game.
+ */
+void (*tl_hle_dialog_hook)(const char *title, const char *message, const char *button);
+static void EA_ShowDialogInfo(tl_jcall *c)
+{
+    const char *title = S(c->args[0].l), *message = S(c->args[1].l), *button = S(c->args[2].l);
+    tl_log_line("DIALOG \"%s\": %s [%s]%s", title, message, button, tl_hle_dialog_hook ? " (shown)" : "");
+    if (tl_hle_dialog_hook) tl_hle_dialog_hook(title, message, button);
+}
 static void Builder_show(tl_jcall *c)
 {
     jobj *d = make("android/app/AlertDialog");
@@ -1351,6 +1364,7 @@ static const tl_jhle k_hle[] = {
     M("android/app/AlertDialog$Builder", "setOnCancelListener", "(Landroid/content/DialogInterface$OnCancelListener;)Landroid/app/AlertDialog$Builder;", Builder_chain),
     M("android/app/AlertDialog$Builder", "create", "()Landroid/app/AlertDialog;", Builder_create),
     M("android/app/Dialog", "show", "()V", Dialog_show),
+    M("com/ea/unity/nativehelper/ui/NativeDialog", "ShowDialogInfo", "(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)V", EA_ShowDialogInfo),
     M("android/app/AlertDialog", "show", "()V", Dialog_show),
     M("android/content/SharedPreferences", "getInt", "(Ljava/lang/String;I)I", SP_getInt),
     M("android/content/SharedPreferences", "getString", "(Ljava/lang/String;Ljava/lang/String;)Ljava/lang/String;", SP_getString),
@@ -1480,6 +1494,7 @@ void tl_hle_configure(const char *pkg, const char *apk, const char *data, int w,
 
 jobj *tl_hle_activity(void) { return H.activity; }
 int tl_hle_version_code(void) { return H.version_code; }
+const char *tl_hle_version_name(void) { return H.version_name; }
 /* An app whose activity is its own class (Minecraft's MainActivity) swaps its instance in for the generic one. */
 void tl_hle_set_activity(jobj *a) { H.activity = a; }
 jobj *tl_hle_assets(void) { return H.assets; }

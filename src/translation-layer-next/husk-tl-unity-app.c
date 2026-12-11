@@ -630,6 +630,8 @@ void husk_gamepad_update(int slot, unsigned buttons, float lx, float ly, float r
 
 void husk_cocos_set_keyboard_handler(void (*handler)(int action)) { tl_cocos_keyboard_hook = handler; }
 void husk_cocos_set_open_url_handler(void (*handler)(const char *url)) { tl_cocos_open_url_hook = handler; }
+extern void (*tl_hle_dialog_hook)(const char *title, const char *message, const char *button);
+void husk_native_set_dialog_handler(void (*handler)(const char *title, const char *message, const char *button)) { tl_hle_dialog_hook = handler; }
 void husk_cocos_insert_text(const char *utf8) { if (atomic_load(&A.state) == HUSK_UNITY_RUNNING && A.engine == ENGINE_COCOS) tl_cocos_insert_text(utf8); }
 void husk_cocos_delete_backward(void) { if (atomic_load(&A.state) == HUSK_UNITY_RUNNING && A.engine == ENGINE_COCOS) tl_cocos_delete_backward(); }
 void husk_cocos_key_down(int keycode) { if (atomic_load(&A.state) == HUSK_UNITY_RUNNING && A.engine == ENGINE_COCOS) tl_cocos_key_down(keycode); }
