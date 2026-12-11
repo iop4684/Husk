@@ -93,6 +93,9 @@ struct TLAppSettings: Codable, Equatable {
     var haptics = true
     /// Geometry Dash only: load Geode, its mod loader (Geode.swift).
     var geode = false
+    /// Fit the game inside the screen's safe area: black bars where the notch (or Dynamic Island) and the home indicator are, for a
+    /// game that does not keep its own buttons clear of them.
+    var clearOfNotch = false
 
     init() {}
 
@@ -110,6 +113,7 @@ struct TLAppSettings: Codable, Equatable {
         haptics = try c.decodeIfPresent(Bool.self, forKey: .haptics) ?? true
         geode = try c.decodeIfPresent(Bool.self, forKey: .geode) ?? false
         window = try c.decodeIfPresent(WindowMode.self, forKey: .window) ?? .auto
+        clearOfNotch = try c.decodeIfPresent(Bool.self, forKey: .clearOfNotch) ?? false
     }
 
     private static func url(_ id: String) -> URL {
@@ -206,6 +210,15 @@ struct TLAppSettingsView: View {
             } footer: {
                 Text("In a window, \(app.label) runs over Husk: move it by its title bar, resize it from the corner, and minimise it to "
                    + "the dock at the edge of the screen while you use the rest of Husk.")
+            }
+
+            Section {
+                Toggle("Keep Clear of the Notch", isOn: $settings.clearOfNotch)
+            } header: {
+                Text("Screen")
+            } footer: {
+                Text("Black bars where the notch or Dynamic Island and the home indicator are, so nothing of the game is hidden under "
+                   + "them. For games that don't move their own buttons out of the way. Applies the next time Husk opens the game.")
             }
 
             Section {

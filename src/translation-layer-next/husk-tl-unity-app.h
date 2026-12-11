@@ -118,6 +118,8 @@ void husk_native_add_package(const char *apk);
 void husk_native_set_shared_storage(const char *dir);
 /* The screen's safe-area insets in pixels, for a game that keeps its controls out of a notch (SDL games ask). Before the launch call, or any time. */
 void husk_sdl_set_safe_insets(int left, int top, int right, int bottom);
+/* The same, for the native drivers' Java world (Unity's getRootWindowInsets / DisplayCutout). Before the launch call, or any time. */
+void husk_native_set_safe_insets(int left, int top, int right, int bottom);
 /* Whether an SDL game's manifest asks for a portrait screen (the others are landscape). */
 int husk_sdl_apk_is_portrait(const char *apk);
 int husk_apk_orientation(const char *apk);

@@ -609,6 +609,8 @@ void husk_native_add_package(const char *apk)
     }
 }
 void husk_sdl_set_safe_insets(int left, int top, int right, int bottom) { tl_sdl_set_safe_insets(left, top, right, bottom); }
+void tl_hle_set_safe_insets(int left, int top, int right, int bottom);
+void husk_native_set_safe_insets(int left, int top, int right, int bottom) { tl_hle_set_safe_insets(left, top, right, bottom); }
 int husk_sdl_apk_is_portrait(const char *apk) { return tl_sdl_manifest_portrait(apk) ? 1 : 0; }
 int husk_apk_orientation(const char *apk) { return tl_manifest_orientation(apk); }
 int husk_apk_is_game(const char *apk) { return tl_manifest_is_game(apk) ? 1 : 0; }

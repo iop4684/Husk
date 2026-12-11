@@ -51,6 +51,10 @@ final class TLUnityUIView: UIView, UIKeyInput {
     private(set) var launchedSize: CGSize?
     /// In a floating window rather than full screen: no notch or home indicator to keep clear of.
     var windowed = false
+    /// Fitted inside the safe area (the game's "Keep Clear of the Notch" setting): the notch is outside the view, so there is none to report.
+    var clearOfNotch = false
+    /// The notch and the home indicator, as far as the game is concerned: none in a window or inside the safe area.
+    private var gameSafeInsets: UIEdgeInsets? { windowed || clearOfNotch ? .zero : window?.safeAreaInsets }
     /// Where the corner statistics go when this view does not draw them itself (a landscape game has its own bar).
     var onStats: ((String) -> Void)?
     /// Active touches by UITouch identity, each given a small stable id like Android's pointer ids.
@@ -186,7 +190,7 @@ final class TLUnityUIView: UIView, UIKeyInput {
         let mine = convert(bounds, to: window)
         let covered = hiding ? 0 : max(0, mine.maxY - window.convert(end, from: nil).minY)
         if engine == .java {
-            let k = contentScaleFactor, inset = windowed ? UIEdgeInsets.zero : window.safeAreaInsets
+            let k = contentScaleFactor, inset = gameSafeInsets ?? .zero
             husk_java_set_insets(Int32(inset.left * k), Int32(inset.top * k), Int32(inset.right * k), Int32(inset.bottom * k), Int32((covered * k).rounded()))
             if hiding, isFirstResponder == false { husk_java_keyboard_closed() }
             return
@@ -288,11 +292,17 @@ final class TLUnityUIView: UIView, UIKeyInput {
             husk_native_set_system_files(sys + "/cacerts", sys)
         }
         husk_native_set_extra_fonts(CJKFonts.directory.path)
+        // The notch and the home indicator, in surface pixels, for games that ask Android where they are (Unity games through
+        // getRootWindowInsets and the display cutout).
+        do {
+            let k = contentScaleFactor, inset = gameSafeInsets ?? .zero
+            husk_native_set_safe_insets(Int32(inset.left * k), Int32(inset.top * k), Int32(inset.right * k), Int32(inset.bottom * k))
+        }
         let started: Bool
         switch engine {
         case .sdl:
             // The notch and the rounded corners, in the surface's pixels: the game keeps its controls out of them.
-            if let inset = windowed ? UIEdgeInsets.zero : window?.safeAreaInsets {
+            if let inset = gameSafeInsets {
                 let k = contentScaleFactor
                 husk_sdl_set_safe_insets(Int32(inset.left * k), Int32(inset.top * k), Int32(inset.right * k), Int32(inset.bottom * k))
             }
@@ -318,7 +328,7 @@ final class TLUnityUIView: UIView, UIKeyInput {
             husk_java_set_gc(Int32(JavaMemory.mode))
             husk_java_set_night_mode(traitCollection.userInterfaceStyle == .dark ? 1 : 0)
             // The notch and the home indicator, in surface pixels: the app's window keeps its content out of them.
-            if let inset = windowed ? UIEdgeInsets.zero : window?.safeAreaInsets {
+            if let inset = gameSafeInsets {
                 let k = contentScaleFactor
                 husk_java_set_insets(Int32(inset.left * k), Int32(inset.top * k), Int32(inset.right * k), Int32(inset.bottom * k), 0)
             }
@@ -328,7 +338,7 @@ final class TLUnityUIView: UIView, UIKeyInput {
         case .flutter:
             // The screen's scale is the app's device pixel ratio, and the notch and home indicator its padding, in surface pixels.
             husk_flutter_set_pixel_ratio(Float(contentScaleFactor))
-            if let inset = windowed ? UIEdgeInsets.zero : window?.safeAreaInsets {
+            if let inset = gameSafeInsets {
                 let k = contentScaleFactor
                 husk_flutter_set_insets(Int32(inset.top * k), Int32(inset.right * k), Int32(inset.bottom * k), Int32(inset.left * k))
             }
@@ -759,6 +769,7 @@ struct TLUnityScreen: UIViewRepresentable {
     var scale: CGFloat = 2
     var onStats: ((String) -> Void)? = nil
     var onThreeFingerTap: (() -> Void)? = nil
+    var clearOfNotch = false
     /// One view per game for the life of the process. The engine's GPU surface belongs to this view's layer and an
     /// engine cannot be started twice, so coming back to the game must show the same layer, not a new one.
     private static var shared: [String: TLUnityUIView] = [:]
@@ -774,12 +785,14 @@ struct TLUnityScreen: UIViewRepresentable {
     func makeUIView(context: Context) -> TLUnityUIView {
         if let view = Self.shared[apk] {
             view.windowed = false
+            view.clearOfNotch = clearOfNotch
             view.transform = .identity
             view.onStats = onStats; view.onThreeFingerTap = onThreeFingerTap; return view
         }
         let view = TLUnityUIView(apk: apk, extraApks: extraApks, dataDir: dataDir, engine: engine, portrait: portrait, scale: scale)
         view.onStats = onStats
         view.onThreeFingerTap = onThreeFingerTap
+        view.clearOfNotch = clearOfNotch
         Self.shared[apk] = view
         return view
     }
@@ -907,7 +920,8 @@ struct TLCocosAttemptView: View {
                     // The game always has the whole screen: it is told its size once, as it starts, so nothing may take space from it.
                     // The bar and the log are drawn over it instead, and hiding them shows everything underneath.
                     TLUnityScreen(apk: apk, extraApks: Array(app.apks.dropFirst()), dataDir: dataDir, engine: engine, portrait: portrait,
-                                  scale: settings.resolution.scale, onStats: { stats = $0 }, onThreeFingerTap: { toggleInterface() })
+                                  scale: settings.resolution.scale, onStats: { stats = $0 }, onThreeFingerTap: { toggleInterface() },
+                                  clearOfNotch: settings.clearOfNotch)
                         .background(Color.black)
                     .overlay {
                         // A game whose menus answer only a controller: with none paired, one on the glass. Hiding the bar leaves
@@ -919,7 +933,8 @@ struct TLCocosAttemptView: View {
                                 .overlay(alignment: .center) { if editingPad { padEditor } }
                         }
                     }
-                    .ignoresSafeArea()
+                    // "Keep Clear of the Notch": inside the safe area, with the black behind it as bars.
+                    .ignoresSafeArea(.container, edges: settings.clearOfNotch ? [] : .all)
                 }
             }
             if !uiHidden {

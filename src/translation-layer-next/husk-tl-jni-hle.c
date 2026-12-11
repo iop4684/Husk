@@ -682,6 +682,40 @@ static void Activity_getApplication(tl_jcall *c) { static jobj *app; if (!app) a
 static void Zero_int(tl_jcall *c) { c->ret = vi(0); }
 static void Unity_getNetworkConnectivity(tl_jcall *c) { c->ret = vi(2); }     /* ReachableViaLocalAreaNetwork: the phone has its network */
 
+/* ------------------------------------- the notch: window insets and the display cutout */
+
+/*
+ * Where the notch (or Dynamic Island) and the home indicator are, in surface pixels, as Android reports a display cutout and the
+ * system bars: Unity games keep their buttons out of them (Screen.safeArea), and some ask the decor view themselves (Rogue Heroes
+ * calls getRootWindowInsets and reads the cutout; a null there was two NullReferenceExceptions). Set by the host before the launch;
+ * zero in a window or when the game is fitted inside the safe area, and then there is no cutout, as on a phone without one.
+ */
+static int g_safe[4];           /* left, top, right, bottom */
+void tl_hle_set_safe_insets(int left, int top, int right, int bottom)
+{
+    g_safe[0] = left > 0 ? left : 0; g_safe[1] = top > 0 ? top : 0; g_safe[2] = right > 0 ? right : 0; g_safe[3] = bottom > 0 ? bottom : 0;
+}
+static bool has_cutout(void) { return g_safe[0] || g_safe[1] || g_safe[2] || g_safe[3]; }
+static void View_getRootWindowInsets(tl_jcall *c)
+{
+    static bool said;
+    if (!said) { said = true; tl_log_line("insets: the game asks for the window insets: left %d top %d right %d bottom %d", g_safe[0], g_safe[1], g_safe[2], g_safe[3]); }
+    c->ret = vl(make("android/view/WindowInsets"));
+}
+static void WI_getDisplayCutout(tl_jcall *c) { c->ret = vl(has_cutout() ? make("android/view/DisplayCutout") : NULL); }
+static void Inset_left(tl_jcall *c) { c->ret = vi(g_safe[0]); }
+static void Inset_top(tl_jcall *c) { c->ret = vi(g_safe[1]); }
+static void Inset_right(tl_jcall *c) { c->ret = vi(g_safe[2]); }
+static void Inset_bottom(tl_jcall *c) { c->ret = vi(g_safe[3]); }
+static void WI_getInsets(tl_jcall *c)
+{
+    jobj *i = make("android/graphics/Insets");
+    set_int(i, "left", g_safe[0]); set_int(i, "top", g_safe[1]); set_int(i, "right", g_safe[2]); set_int(i, "bottom", g_safe[3]);
+    c->ret = vl(i);
+}
+static void WI_isVisible(tl_jcall *c) { c->ret = vz(1); }
+static void DC_getBoundingRects(tl_jcall *c) { c->ret = vl(make("java/util/ArrayList")); }
+
 /* ------------------------------------------------- dialogs: say what they say */
 
 static void Builder_init(tl_jcall *c) { (void)c; }
@@ -1184,6 +1218,7 @@ static const struct { const char *name, *super; } k_classes[] = {
     { "android/media/AudioDeviceInfo", "java/lang/Object" }, { "android/net/Uri", "java/lang/Object" },
     { "org/fmod/FMODAudioDevice", "java/lang/Object" }, { "android/app/AlertDialog$Builder", "java/lang/Object" }, { "android/app/Dialog", "java/lang/Object" }, { "android/app/AlertDialog", "android/app/Dialog" },
     { "android/content/SharedPreferences$Editor", "java/lang/Object" }, { "java/util/Iterator", "java/lang/Object" },
+    { "android/view/WindowInsets", "java/lang/Object" }, { "android/view/DisplayCutout", "java/lang/Object" }, { "android/graphics/Insets", "java/lang/Object" },
 };
 
 /*
@@ -1323,6 +1358,21 @@ static const tl_jhle k_hle[] = {
     M("com/unity3d/player/UnityPlayerUtilities", "<init>", "()V", Nop),
     M("android/view/View", "setOnSystemUiVisibilityChangeListener", "(Landroid/view/View$OnSystemUiVisibilityChangeListener;)V", Nop),
     M("android/view/View", "getSystemUiVisibility", "()I", InstallSource_zero),
+    /* the notch: the decor view is the activity here (Window.getDecorView), so the activity answers too */
+    M("android/view/View", "getRootWindowInsets", "()Landroid/view/WindowInsets;", View_getRootWindowInsets),
+    M("android/app/Activity", "getRootWindowInsets", "()Landroid/view/WindowInsets;", View_getRootWindowInsets),
+    M("android/view/WindowInsets", "getDisplayCutout", "()Landroid/view/DisplayCutout;", WI_getDisplayCutout),
+    M("android/view/WindowInsets", "getSystemWindowInsetLeft", "()I", Inset_left), M("android/view/WindowInsets", "getSystemWindowInsetTop", "()I", Inset_top),
+    M("android/view/WindowInsets", "getSystemWindowInsetRight", "()I", Inset_right), M("android/view/WindowInsets", "getSystemWindowInsetBottom", "()I", Inset_bottom),
+    M("android/view/WindowInsets", "getStableInsetLeft", "()I", Inset_left), M("android/view/WindowInsets", "getStableInsetTop", "()I", Inset_top),
+    M("android/view/WindowInsets", "getStableInsetRight", "()I", Inset_right), M("android/view/WindowInsets", "getStableInsetBottom", "()I", Inset_bottom),
+    M("android/view/WindowInsets", "getInsets", "(I)Landroid/graphics/Insets;", WI_getInsets),
+    M("android/view/WindowInsets", "getInsetsIgnoringVisibility", "(I)Landroid/graphics/Insets;", WI_getInsets),
+    M("android/view/WindowInsets", "getSystemWindowInsets", "()Landroid/graphics/Insets;", WI_getInsets),
+    M("android/view/WindowInsets", "isVisible", "(I)Z", WI_isVisible),
+    M("android/view/DisplayCutout", "getSafeInsetLeft", "()I", Inset_left), M("android/view/DisplayCutout", "getSafeInsetTop", "()I", Inset_top),
+    M("android/view/DisplayCutout", "getSafeInsetRight", "()I", Inset_right), M("android/view/DisplayCutout", "getSafeInsetBottom", "()I", Inset_bottom),
+    M("android/view/DisplayCutout", "getBoundingRects", "()Ljava/util/List;", DC_getBoundingRects),
     M("android/view/View", "setSystemUiVisibility", "(I)V", Nop),
     M("android/os/PowerManager", "isSustainedPerformanceModeSupported", "()Z", RetFalse),
     M("android/os/Vibrator", "hasVibrator", "()Z", RetFalse),
