@@ -6,7 +6,7 @@ name: Build IPA
 on:
   push:
     branches: [main]
-    paths-ignore: ['**.md', 'Screenshots/**', 'showcase/**', 'catalog/**', 'altsource.json', 'research/**', 'docs/**']
+    paths-ignore: ['**.md', 'Screenshots/**', 'showcase/**', 'catalog/**', 'altsource.json', 'fork-source.json', 'research/**', 'docs/**']
   workflow_dispatch:
 
 permissions:
@@ -99,3 +99,21 @@ jobs:
             --title "Husk + EA Nimble on the Java runtime #${GITHUB_RUN_NUMBER} (${SHORT})" \
             --notes "Built from ${SHORT}. Unity games that bundle EA's Nimble SDK (PvZ Heroes) run on Husk's Java runtime. Husk.ipa for sideloading, Husk.tipa for TrollStore." \
             --latest
+
+      - name: Update the fork's source (fork-source.json) to this release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG="build-${GITHUB_RUN_NUMBER}"
+          SHORT=$(git rev-parse --short HEAD)
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          for attempt in 1 2 3; do
+            git fetch origin main && git checkout -B source-update origin/main
+            python3 scripts/fork/make_source.py build/Husk.ipa "$TAG" "$GITHUB_REPOSITORY" "$SHORT" fork-source.json
+            git add fork-source.json
+            git diff --cached --quiet && break
+            git commit -m "fork-source.json: $TAG ($SHORT)"
+            git push origin HEAD:main && break
+            sleep 5
+          done

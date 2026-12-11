@@ -1,0 +1,36 @@
+{
+  "name": "Husk (iop4684's fork)",
+  "identifier": "io.github.iop4684.husk.source",
+  "subtitle": "Husk builds from this fork.",
+  "description": "Husk built from github.com/iop4684/Husk. Add this source in LiveContainer, SideStore or AltStore.",
+  "iconURL": "https://raw.githubusercontent.com/iop4684/Husk/main/src/app/Husk/Assets.xcassets/AppIcon.appiconset/Icon-Default.png",
+  "website": "https://github.com/iop4684/Husk",
+  "tintColor": "#5865F2",
+  "featuredApps": [
+    "com.husk.app"
+  ],
+  "apps": [
+    {
+      "name": "Husk",
+      "bundleIdentifier": "com.husk.app",
+      "developerName": "Leviidev (iop4684's fork)",
+      "subtitle": "Android apps and games on your iPhone.",
+      "localizedDescription": "Husk runs Android apps and games on iPhone. This is iop4684's fork, built on GitHub Actions; each release is listed with the commit it was built from.",
+      "iconURL": "https://raw.githubusercontent.com/iop4684/Husk/main/src/app/Husk/Assets.xcassets/AppIcon.appiconset/Icon-Default.png",
+      "tintColor": "#5865F2",
+      "category": "utilities",
+      "versions": [
+        {
+          "version": "3.4",
+          "buildVersion": "149",
+          "date": "2026-12-11T20:15:50Z",
+          "localizedDescription": "iop4684's fork, build-10 (commit 8755814).",
+          "downloadURL": "https://github.com/iop4684/Husk/releases/download/build-10/Husk.ipa",
+          "size": 142364093,
+          "minOSVersion": "15.5"
+        }
+      ]
+    }
+  ],
+  "news": []
+}
