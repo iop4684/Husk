@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
-// husk://game/<package>, from a game's page on the website ("Open in Husk"): its page here when it is added, else the Store's.
+// husk://game/<package>, from a game's page on the website ("Open in Husk"): its page here when it is added, else the Library.
 import Foundation
 
 @MainActor enum GameLink {
@@ -12,8 +12,7 @@ import Foundation
             router.tab = .home
             router.home = [item.route]
         } else {
-            router.tab = .store
-            router.storePackage = id
+            router.tab = .library
         }
         HuskLog.log("ui", "game link \(id)")
         return true

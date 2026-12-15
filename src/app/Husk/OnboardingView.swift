@@ -471,8 +471,6 @@ struct OnboardingView: View {
         TourCard(symbol: "plus.circle.fill", title: "Adding Games",
                  text: "Tap + to add an Android APK or bundle (.xapk, .apkm, .apks), or a PS4 game: a fake package (.pkg), a folder of "
                      + "them, or an extracted game folder. You can also share files to Husk from Files or Safari."),
-        TourCard(symbol: "cart.fill", title: "Store",
-                 text: "Browse and download Android apps from Google Play, with a guest account or your own, and see how each runs in Husk."),
         TourCard(symbol: "bolt.fill", title: "Settings & JIT",
                  text: "Games need JIT, or Play without JIT with a certificate. Both are in Settings. Settings also has performance, appearance, "
                      + "input, and the optional full Android emulator."),

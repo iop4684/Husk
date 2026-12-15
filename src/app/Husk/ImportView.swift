@@ -28,7 +28,6 @@ struct ImportView: View {
 
                     VStack(alignment: .leading, spacing: 10) {
                         Text("Or get it from").font(.system(size: 15, weight: .semibold)).foregroundStyle(Console.text)
-                        source("Play Store", "bag.fill") { dismiss(); router.tab = .store }
                         source("External Link", "link") { askingLink = true }
                     }
                 }
