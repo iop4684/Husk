@@ -23,6 +23,15 @@
         {
           "version": "3.4",
           "buildVersion": "149",
+          "date": "2026-12-15T17:20:27Z",
+          "localizedDescription": "iop4684's fork, build-12 (commit eca64da).",
+          "downloadURL": "https://github.com/iop4684/Husk/releases/download/build-12/Husk.ipa",
+          "size": 112982749,
+          "minOSVersion": "15.5"
+        },
+        {
+          "version": "3.4",
+          "buildVersion": "149",
           "date": "2026-12-11T21:06:04Z",
           "localizedDescription": "iop4684's fork, build-11 (commit 14f2c03).",
           "downloadURL": "https://github.com/iop4684/Husk/releases/download/build-11/Husk.ipa",
