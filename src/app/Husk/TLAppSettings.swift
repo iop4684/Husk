@@ -96,6 +96,9 @@ struct TLAppSettings: Codable, Equatable {
     /// Fit the game inside the screen's safe area: black bars where the notch (or Dynamic Island) and the home indicator are, for a
     /// game that does not keep its own buttons clear of them.
     var clearOfNotch = false
+    /// Put the game's own verbose and debug messages (Android's V and D lines) into Husk's log. Off: they are left out, which spares a
+    /// game that writes many of them the time each one costs. On when tracking down why a game misbehaves.
+    var debugLog = false
 
     init() {}
 
@@ -114,6 +117,7 @@ struct TLAppSettings: Codable, Equatable {
         geode = try c.decodeIfPresent(Bool.self, forKey: .geode) ?? false
         window = try c.decodeIfPresent(WindowMode.self, forKey: .window) ?? .auto
         clearOfNotch = try c.decodeIfPresent(Bool.self, forKey: .clearOfNotch) ?? false
+        debugLog = try c.decodeIfPresent(Bool.self, forKey: .debugLog) ?? false
     }
 
     private static func url(_ id: String) -> URL {
@@ -219,6 +223,15 @@ struct TLAppSettingsView: View {
             } footer: {
                 Text("Black bars where the notch or Dynamic Island and the home indicator are, so nothing of the game is hidden under "
                    + "them. For games that don't move their own buttons out of the way. Applies the next time Husk opens the game.")
+            }
+
+            Section {
+                Toggle("Show Debug Messages", isOn: $settings.debugLog)
+            } header: {
+                Text("Log")
+            } footer: {
+                Text("Puts the game's own debug messages in Husk's log. Off, they are left out, which can help a game that writes many "
+                   + "of them run smoothly. Turn it on when you're working out why a game misbehaves. Applies the next time Husk opens the game.")
             }
 
             Section {

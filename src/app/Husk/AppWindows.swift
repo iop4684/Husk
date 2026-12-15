@@ -136,6 +136,7 @@ private struct AppWindow: View {
         .position(x: f.midX, y: f.midY)
         .onAppear {
             if app.report?.webKind == nil { CrashReport.gameStarted(app) }
+            husk_native_set_guest_debug_log(settings.debugLog)
             model.start()
             UIApplication.shared.isIdleTimerDisabled = settings.keepAwake
         }

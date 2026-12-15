@@ -264,8 +264,16 @@ static int bionic___system_property_set(const char *name, const char *value) { (
 
 /* ---------------------------------------------------------------- logging */
 
+/* Verbose and debug lines (priorities 2 and 3) from a game's own code: left out unless the game's "Show Debug Messages" setting is on
+ * (husk_native_set_guest_debug_log). Some games write them by the hundred every second, and each line costs a format and three file
+ * writes. Info, warnings and errors always come through. */
+static _Atomic bool g_guest_debug_log;
+void husk_native_set_guest_debug_log(bool on) { atomic_store(&g_guest_debug_log, on); }
+static inline bool log_wanted(int prio) { return !(prio == 2 || prio == 3) || atomic_load_explicit(&g_guest_debug_log, memory_order_relaxed); }
+
 static void log_emit(int prio, const char *tag, const char *text)
 {
+    if (!log_wanted(prio)) return;
     static const char letters[] = "??VDIWEF";
     char p = (prio >= 0 && prio < 8) ? letters[prio] : '?';
     tl_log_line("%c/%s: %s", p, tag ? tag : "guest", text ? text : "");
@@ -330,6 +338,7 @@ static int bionic___android_log_buf_write(int buf, int prio, const char *tag, co
 
 static int bionic___android_log_vprint(int prio, const char *tag, const char *fmt, tl_va_list *ap)
 {
+    if (!log_wanted(prio)) return 1;
     char text[2048];
     tl_format(text, sizeof(text), fmt, ap);
     log_emit(prio, tag, text);
@@ -338,6 +347,7 @@ static int bionic___android_log_vprint(int prio, const char *tag, const char *fm
 
 int tl_vai_android_log_print(tl_va_frame *f)
 {
+    if (!log_wanted((int)f->gp[0])) return 1;
     tl_va_list ap; char text[2048];
     tl_va_start(f, 3, 0, &ap);
     tl_format(text, sizeof(text), (const char *)f->gp[2], &ap);
@@ -349,6 +359,7 @@ extern void tl_va_android_log_print(void);
 
 int tl_vai_android_log_buf_print(tl_va_frame *f)
 {
+    if (!log_wanted((int)f->gp[1])) return 1;
     tl_va_list ap; char text[2048];
     tl_va_start(f, 4, 0, &ap);
     tl_format(text, sizeof(text), (const char *)f->gp[3], &ap);

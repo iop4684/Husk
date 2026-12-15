@@ -233,10 +233,49 @@ typedef struct {
 
 static pthread_mutex_t g_log_mutex = PTHREAD_MUTEX_INITIALIZER;
 
+/* A game can run for hours and log the whole time, so a run's log is capped: past TL_LOG_MAX its start (TL_LOG_HEAD, where the
+ * loading and most reasons for a failure are) is kept, then a marker, then the newest TL_LOG_MAX / 2. Trimming moves about two
+ * megabytes once every two megabytes of log, instead of the log growing until memory runs out. */
+#define TL_LOG_MAX  (4u << 20)
+#define TL_LOG_HEAD (256u << 10)
+
+static void tl_log_trim(tl_logbuf *l)
+{
+    static const char mark[] = "... (older lines left out here, to keep the log small) ...\n";
+    const size_t marklen = sizeof(mark) - 1;
+    if (l->len <= TL_LOG_HEAD) {
+        return;
+    }
+    const char *nl = memchr(l->buf + TL_LOG_HEAD, '\n', l->len - TL_LOG_HEAD);
+    if (!nl) {
+        return;
+    }
+    size_t head = (size_t)(nl - l->buf) + 1;
+    size_t keep = TL_LOG_MAX / 2;
+    if (l->len - head <= keep + marklen) {
+        return;
+    }
+    size_t from = l->len - keep;
+    const char *nl2 = memchr(l->buf + from, '\n', l->len - from);
+    if (!nl2) {
+        return;
+    }
+    from = (size_t)(nl2 - l->buf) + 1;
+    size_t tail = l->len - from;
+    /* from > head + marklen, so the marker never lands on the part kept */
+    memcpy(l->buf + head, mark, marklen);
+    memmove(l->buf + head + marklen, l->buf + from, tail);
+    l->len = head + marklen + tail;
+    l->buf[l->len] = '\0';
+}
+
 static void tl_log_put(tl_logbuf *l, const char *s, size_t n)
 {
     if (l->failed || n == 0) {
         return;
+    }
+    if (l->len + n + 1 > TL_LOG_MAX) {
+        tl_log_trim(l);
     }
     if (l->len + n + 1 > l->cap) {
         size_t cap = l->cap ? l->cap : TL_LOG_CHUNK;
@@ -1941,6 +1980,31 @@ bool husk_tl_attempt_done(int *exit_code)
     }
     pthread_mutex_unlock(&g_log_mutex);
     return done;
+}
+
+char *husk_tl_attempt_log_tail(size_t max_bytes)
+{
+    pthread_mutex_lock(&g_log_mutex);
+    char *out = NULL;
+    if (!g_run.log.failed && g_run.log.buf) {
+        size_t len = g_run.log.len, from = len > max_bytes ? len - max_bytes : 0;
+        if (from) {
+            /* from the start of a line */
+            const char *nl = memchr(g_run.log.buf + from, '\n', len - from);
+            if (nl) {
+                from = (size_t)(nl - g_run.log.buf) + 1;
+            }
+        }
+        out = malloc(len - from + 1);
+        if (out) {
+            memcpy(out, g_run.log.buf + from, len - from);
+            out[len - from] = '\0';
+        }
+    } else {
+        out = strdup(g_run.log.failed ? "(log lost: out of memory)\n" : "");
+    }
+    pthread_mutex_unlock(&g_log_mutex);
+    return out;
 }
 
 char *husk_tl_attempt_log(void)

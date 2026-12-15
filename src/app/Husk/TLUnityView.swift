@@ -805,6 +805,9 @@ final class TLUnityModel: ObservableObject {
     @Published var state: Int32 = 0
     @Published var frames: UInt = 0
     @Published var logText = ""
+    /// Whether the log panel is on screen. Only then is the log read: copying a long run's whole log every second, on the main
+    /// thread, for a panel nobody is looking at, cost the game a stutter a second.
+    var wantsLog = false
     private var timer: Timer?
     private var ticks = 0
 
@@ -821,7 +824,8 @@ final class TLUnityModel: ObservableObject {
         ticks += 1
         state = husk_unity_state()
         frames = husk_unity_frames()
-        if ticks % 4 == 0, let c = husk_tl_attempt_log() {
+        // The newest 64 KB is what the panel can show; the whole log is still there for Copy and for reports.
+        if wantsLog, ticks % 4 == 0 || logText.isEmpty, let c = husk_tl_attempt_log_tail(64 * 1024) {
             let text = String(cString: c)
             free(c)
             if text != logText { logText = text }
@@ -975,8 +979,11 @@ struct TLCocosAttemptView: View {
             if uiHidden { showHint() }
             CrashReport.gameStarted(app)
             padLayout = PadLayout.load(app.id)
+            husk_native_set_guest_debug_log(settings.debugLog)
+            model.wantsLog = showLog && !uiHidden
             model.start()
         }
+        .onChange(of: showLog && !uiHidden) { model.wantsLog = $0 }
         // What happened, for the library: ten seconds of frames is a game that plays; a refusal is one that did not start.
         .onChange(of: model.frames) { f in
             if f > 600, model.state == Int32(HUSK_UNITY_RUNNING) { GameStatusStore.shared.record(app.id, .plays) }
@@ -1095,7 +1102,9 @@ struct TLCocosAttemptView: View {
             HStack {
                 Text("ATTEMPT LOG").font(.technical(10, weight: .bold)).foregroundStyle(Theme.textDim)
                 Spacer()
-                Button { UIPasteboard.general.string = model.logText } label: {
+                Button {
+                    if let c = husk_tl_attempt_log() { UIPasteboard.general.string = String(cString: c); free(c) }
+                } label: {
                     Label("Copy", systemImage: "doc.on.doc").font(.system(size: 11))
                 }
             }

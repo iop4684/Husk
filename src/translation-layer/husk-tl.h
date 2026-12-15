@@ -73,6 +73,8 @@ int  husk_tl_attempt_start(const char *const *apks, int count, int seconds);
 bool husk_tl_attempt_done(int *exit_code);
 int  husk_tl_attempt_frames(void);
 char *husk_tl_attempt_log(void);
+/* The newest max_bytes of it at most, from the start of a line (caller frees): what an on-screen log panel shows. */
+char *husk_tl_attempt_log_tail(size_t max_bytes);
 void husk_tl_attempt_stop(void);
 void husk_tl_attempt_reset(void);
 
