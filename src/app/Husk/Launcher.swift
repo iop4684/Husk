@@ -63,10 +63,10 @@ enum LibraryItem: Identifiable, Hashable {
         }
     }
 
-    /// A gameplay picture, for apps that have been run on an iPhone (fetched from GitHub; see ShowcaseStore).
+    /// A big picture for the item, where it has one.
     @MainActor var artworkPath: String? {
         if case .ps4(let g) = self { return g.artPath }   // the game's own hero picture (pic1)
-        return ShowcaseStore.shared.pictures(for: packageName).first
+        return nil
     }
 
     var runsInAndroid: Bool {
@@ -209,7 +209,6 @@ struct HomeView: View {
     @ObservedObject private var incoming = IncomingFiles.shared
     @ObservedObject private var statuses = GameStatusStore.shared
     @ObservedObject private var compat = CompatibilityStore.shared
-    @ObservedObject private var showcase = ShowcaseStore.shared
     @AppStorage(Holiday.key) private var holiday = true
     @State private var query = ""
 
@@ -398,7 +397,6 @@ private struct HomeHero: View {
     let item: LibraryItem?
     let width: CGFloat
     let height: CGFloat
-    @ObservedObject private var showcase = ShowcaseStore.shared
 
     var body: some View {
         ZStack {
@@ -528,19 +526,13 @@ private struct HomeMoreButton: View {
     }
 }
 
-/// The avatar in Home's corner: the account, adding things, Downloads, Files, JIT and Settings. Its dot is JIT: green on, orange off.
+/// The menu in Home's corner: adding things, Downloads, Files, JIT and Settings. Its dot is JIT: green on, orange off.
 private struct HomeAvatar: View {
     @ObservedObject private var router = Router.shared
     @ObservedObject private var jit = JITCoordinator.shared
-    @ObservedObject private var account = Account.shared
 
     var body: some View {
         Menu {
-            Button { router.showProfile = true } label: {
-                if let u = account.user, account.signedIn { Label(u.displayName, systemImage: "person.crop.circle") }
-                else { Label("Sign In", systemImage: "person.crop.circle.badge.plus") }
-            }
-            Divider()
             Button { router.showImport = true } label: { Label("Import APK", systemImage: "square.and.arrow.down") }
             Button { router.showDownloads = true } label: { Label("Downloads", systemImage: "arrow.down.circle") }
             Button { router.showFiles = true } label: { Label("Files", systemImage: "folder") }
@@ -552,7 +544,13 @@ private struct HomeAvatar: View {
             Button { router.tab = .settings } label: { Label("Settings", systemImage: "gearshape") }
         } label: {
             ZStack(alignment: .topTrailing) {
-                AccountAvatar(size: 36)
+                Image(systemName: "line.3.horizontal")
+                    .font(.system(size: 15, weight: .semibold))
+                    .foregroundStyle(.white.opacity(0.9))
+                    .frame(width: 36, height: 36)
+                    .background(Console.raised)
+                    .clipShape(Circle())
+                    .overlay(Circle().stroke(Color.white.opacity(0.15), lineWidth: 0.5))
                 Circle()
                     .fill(Launcher.jitOn ? Color.green : Color.orange)
                     .frame(width: 10, height: 10)
@@ -723,7 +721,6 @@ struct ItemBackdrop: View {
     let item: LibraryItem
     var pixels: Int = 1200
     var fallback: Color = Color(uiColor: .secondarySystemBackground)
-    @ObservedObject private var showcase = ShowcaseStore.shared
 
     var body: some View {
         Group {

@@ -31,7 +31,6 @@ struct ContentView: View {
     @AppStorage(Theme.Appearance.key) private var appearance = Theme.Appearance.system
     @ObservedObject private var theme = AppTheme.shared
     @ObservedObject private var incoming = IncomingFiles.shared
-    @ObservedObject private var showcase = ShowcaseStore.shared
     @ObservedObject private var tlStore = TranslationLayerStore.shared
     @ObservedObject private var crash = CrashReport.shared
     @ObservedObject private var massTest = MassTest.shared
@@ -166,19 +165,7 @@ struct ContentView: View {
         .task { await CompatibilityStore.shared.refresh() }
         .sheet(isPresented: $router.showFiles) { FilesTab() }
         .sheet(isPresented: $router.showDownloads) { DownloadsTab() }
-        .sheet(isPresented: $router.showProfile) { ProfileView() }
         .sheet(isPresented: $router.showImport) { ImportView() }
-        .task { await Account.shared.refresh() }
-        // Pictures for the apps here: read the index on launch and whenever the set of apps changes.
-        .task(id: showcasePackages) { showcase.refresh(for: showcasePackages) }
-        .alert("Metadata Updated", isPresented: Binding(get: { showcase.shouldAsk && !showOnboarding },
-                                                         set: { if !$0 { showcase.asked() } })) {
-            Button("Download") { showcase.downloadUpdates() }
-            Button("Not Now", role: .cancel) { showcase.asked() }
-        } message: {
-            let n = showcase.updates.count
-            Text("Metadata for \(n) of your app\(n == 1 ? "" : "s") has been updated. Would you like to download the updates?")
-        }
         // An APK shared to Husk: where does it go?
         .sheet(isPresented: Binding(get: { !incoming.waiting.isEmpty },
                                     set: { if !$0 { incoming.discard() } })) {
@@ -242,11 +229,6 @@ struct ContentView: View {
             }
             router.tab = tab
         })
-    }
-
-    /// Every package Husk holds, from both sides: what the picture index is read for.
-    private var showcasePackages: Set<String> {
-        Set(tlStore.apps.compactMap(\.packageName) + host.packages.map(\.name))
     }
 
     private func evaluate() {

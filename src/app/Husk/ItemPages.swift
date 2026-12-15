@@ -127,7 +127,6 @@ private func fileBytes(_ paths: [String]) -> String {
 /// A translation-layer game: Play, its settings, what it is, and removing it.
 struct GamePage: View {
     let app: TLApp
-    @ObservedObject private var showcase = ShowcaseStore.shared
 
     @ObservedObject private var store = TranslationLayerStore.shared
     @ObservedObject private var jit = JITCoordinator.shared
@@ -207,13 +206,6 @@ struct GamePage: View {
 
             if let compatSubject, !isGeodeLauncher {
                 CompatibilitySection(subject: compatSubject, reporting: $reporting)
-            }
-
-            if !ShowcaseStore.shared.pictures(for: app.packageName).isEmpty {
-                Section("Screenshots") {
-                    ShowcaseGallery(package: app.packageName)
-                        .listRowInsets(EdgeInsets(top: 10, leading: 12, bottom: 10, trailing: 12))
-                }
             }
 
             Section {
@@ -545,7 +537,6 @@ struct PS4GamePage: View {
 /// An app installed in Android: Open (starting Android first when it is not running), what it is, and its files.
 struct AndroidAppPage: View {
     let app: AndroidHost.Package
-    @ObservedObject private var showcase = ShowcaseStore.shared
 
     @ObservedObject private var host = AndroidHost.shared
     @ObservedObject private var guest = GuestImage.shared
@@ -566,13 +557,6 @@ struct AndroidAppPage: View {
             } footer: {
                 if router.pendingAndroidLaunch == app.name, !host.isReady {
                     Text("\(live.label) opens by itself once Android has started.")
-                }
-            }
-
-            if !ShowcaseStore.shared.pictures(for: app.name).isEmpty {
-                Section("Screenshots") {
-                    ShowcaseGallery(package: app.name)
-                        .listRowInsets(EdgeInsets(top: 10, leading: 12, bottom: 10, trailing: 12))
                 }
             }
 
