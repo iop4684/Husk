@@ -32,23 +32,21 @@ enum Console {
 
 // MARK: - platform
 
-/// The platform chips: everything, Android (the translation layer and the emulator's apps), or PS4.
+/// The platform chips: everything, or Android (the translation layer and the emulator's apps).
 enum PlatformFilter: String, CaseIterable, Identifiable {
-    case all, android, ps4
+    case all, android
     var id: String { rawValue }
     var title: String {
         switch self {
         case .all: return "All"
         case .android: return "Android"
-        case .ps4: return "PS4"
         }
     }
 
     func includes(_ item: LibraryItem) -> Bool {
         switch self {
         case .all: return true
-        case .android: return !item.isPS4
-        case .ps4: return item.isPS4
+        case .android: return true
         }
     }
 }
@@ -65,12 +63,9 @@ struct ItemStatus: Equatable {
 }
 
 extension LibraryItem {
-    var isPS4: Bool { if case .ps4 = self { return true }; return false }
-
     /// The platform line over the title on Home.
     var platformName: String {
         switch self {
-        case .ps4: return "PlayStation 4"
         case .app: return "Android · Emulator"
         case .android: return "Android"
         case .game: return "Android"
@@ -111,7 +106,6 @@ extension LibraryItem {
         let path: String
         switch self {
         case .game(let g): path = TranslationLayer.root.appendingPathComponent(g.id).path
-        case .ps4(let g): path = g.folder.path
         default: return nil
         }
         let attrs = try? FileManager.default.attributesOfItem(atPath: path)

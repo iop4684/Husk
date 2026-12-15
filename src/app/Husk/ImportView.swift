@@ -20,7 +20,6 @@ struct ImportView: View {
                         format("APK")
                         format("Split APK (.xapk, .apkm, .apks)")
                         format("OBB / Asset Packs")
-                        format("PS4 game folder (extracted)")
                     }
                     .padding(16)
                     .frame(maxWidth: .infinity, alignment: .leading)

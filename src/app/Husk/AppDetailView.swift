@@ -10,7 +10,6 @@ enum LibraryRoute: Hashable {
     case gameSettings(String)
     case gameReport(String)
     case androidSystem
-    case ps4(String)              // a PS4 game, by title ID
 }
 
 /// Where the tabs and their stacks are steered from.
@@ -55,7 +54,7 @@ enum LibraryRoute: Hashable {
         UserDefaults.standard.removeObject(forKey: Self.switchKey)
         HuskLog.log("ui", "opening \(id), which Husk was closed to switch to")
         tab = .library
-        library = id.hasPrefix("ps4:") ? [.ps4(String(id.dropFirst(4)))] : [.game(id)]
+        library = [.game(id)]
         autoPlay = id
     }
 
@@ -77,8 +76,7 @@ enum LibraryRoute: Hashable {
 
     /// Pick APKs or bundles; Husk then asks where they go.
     func addSomething() {
-        // .folder too: a PS4 game is an extracted folder
-        HuskFilePicker.present(types: [.item, .folder]) { urls in IncomingFiles.shared.receive(urls) }
+        HuskFilePicker.present(types: [.item]) { urls in IncomingFiles.shared.receive(urls) }
     }
 }
 

@@ -28,9 +28,6 @@ import Foundation
 }
 
 extension LibraryItem {
-    /// What the website's game links name it by: the Android package, or a PS4 game's title ID.
-    var accountID: String? {
-        if case .ps4(let g) = self { return g.titleID }
-        return packageName
-    }
+    /// What the website's game links name it by: the Android package.
+    var accountID: String? { packageName }
 }

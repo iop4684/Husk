@@ -242,7 +242,7 @@ struct OnboardingView: View {
             HuskMark(size: 110)
             Text("Welcome to Husk")
                 .font(.system(size: 34, weight: .bold))
-            Text("Android and PS4 games, on your iPhone.")
+            Text("Android games, on your iPhone.")
                 .font(.title3).foregroundStyle(.secondary)
                 .multilineTextAlignment(.center)
             Text("A few quick choices first. Everything here can be changed later in Settings.")
@@ -466,11 +466,10 @@ struct OnboardingView: View {
                  text: "Your games on a shelf, the last one played first. Tap a game to pick it and its artwork fills the screen; tap it "
                      + "again, or press Play, to start it. The ⋯ button has its settings and more."),
         TourCard(symbol: "square.grid.2x2.fill", title: "Library",
-                 text: "Everything you have added, by platform. Use All, Android and PS4 to filter, search by name, and long-press any "
+                 text: "Everything you have added, by platform. Use All, Android and Apps to filter, search by name, and long-press any "
                      + "game for its options. The dot shows how it runs: green plays, orange opens, red is broken."),
         TourCard(symbol: "plus.circle.fill", title: "Adding Games",
-                 text: "Tap + to add an Android APK or bundle (.xapk, .apkm, .apks), or a PS4 game: a fake package (.pkg), a folder of "
-                     + "them, or an extracted game folder. You can also share files to Husk from Files or Safari."),
+                 text: "Tap + to add an Android APK or bundle (.xapk, .apkm, .apks). You can also share files to Husk from Files or Safari."),
         TourCard(symbol: "bolt.fill", title: "Settings & JIT",
                  text: "Games need JIT, or Play without JIT with a certificate. Both are in Settings. Settings also has performance, appearance, "
                      + "input, and the optional full Android emulator."),

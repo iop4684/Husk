@@ -1,5 +1,5 @@
 #!/bin/bash
-# Fork de Alvarocrack: prepara lo que la app necesita para compilarse sin rehacer QEMU, ANGLE, MoltenVK ni la capa de PS4.
+# Fork de Alvarocrack: prepara lo que la app necesita para compilarse sin rehacer QEMU, ANGLE ni MoltenVK.
 #
 # Compilar todo desde cero (scripts/ci_build.sh) lleva horas: ANGLE solo ya es un mundo. Pero esas piezas no cambian con los
 # cambios del fork, que son de la app y de la capa de traducción. Así que se sacan del IPA publicado por Leviidev (la última
@@ -34,14 +34,13 @@ echo "==> IPA base: $IPA ($(du -h "$IPA" | cut -f1))"
 unzip -q "$IPA" -d "$DEPS/x"
 APP="$(ls -d "$DEPS"/x/Payload/*.app | head -1)"
 need() { [ -e "$APP/$1" ] || { echo "el IPA base no tiene $1" >&2; exit 1; }; }
-for f in Frameworks/libqemu-aarch64-softmmu.dylib Frameworks/libANGLE-shared.dylib Frameworks/libhuskps4.dylib \
+for f in Frameworks/libqemu-aarch64-softmmu.dylib Frameworks/libANGLE-shared.dylib \
          Frameworks/MoltenVK.framework vmlinuz-virt initramfs-virt edk2-aarch64-code.fd java-runtime; do need "$f"; done
 
 LIB="$ROOT/build/ios-arm64/lib"
 SYSLIB="$ROOT/build/ios-arm64/sysroot/lib"
 mkdir -p "$LIB" "$SYSLIB"
 cp "$APP/Frameworks/libqemu-aarch64-softmmu.dylib" "$LIB/"
-cp "$APP/Frameworks/libhuskps4.dylib" "$LIB/"
 cp "$APP/Frameworks/libANGLE-shared.dylib" "$SYSLIB/"
 
 # MoltenVK: el IPA lleva el .framework; el proyecto espera un .xcframework.

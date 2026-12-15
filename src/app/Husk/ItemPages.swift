@@ -12,11 +12,6 @@ private struct PageHero<Action: View>: View {
     var facts: [(symbol: String, text: String)] = []
     @ViewBuilder var action: Action
 
-    /// playstation.logo is iOS 16+; a missing symbol on iOS 15 can blank the chip row.
-    private static var psSymbol: String {
-        UIImage(systemName: "playstation.logo") != nil ? "playstation.logo" : "gamecontroller.fill"
-    }
-
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             ZStack(alignment: .bottomLeading) {
@@ -34,7 +29,7 @@ private struct PageHero<Action: View>: View {
                             .minimumScaleFactor(0.7)
                     }
                     HStack(spacing: 8) {
-                        PageChip(text: item.platformShort, symbol: item.isPS4 ? Self.psSymbol : "iphone", tint: .white)
+                        PageChip(text: item.platformShort, symbol: "iphone", tint: .white)
                         if let st = item.status {
                             PageChip(text: st == .plays ? "Works Great" : st.label, symbol: "checkmark.seal.fill", tint: st.color)
                         }
@@ -355,9 +350,6 @@ struct GamePage: View {
     }
 
     fileprivate static func name(ofLoaded loaded: String) -> String {
-        if loaded.hasPrefix("ps4:") {
-            return PS4Store.shared.game(String(loaded.dropFirst(4)))?.title ?? "Another game"
-        }
         if let other = TranslationLayerStore.shared.apps.first(where: { $0.apks.first == loaded }) {
             return other.label
         }
@@ -433,101 +425,6 @@ struct GamePage: View {
             }
         } else {
             BigButton(title: runs ? "Play" : "Try to Run", systemImage: "play.fill", prominent: runs) { play() }
-        }
-    }
-}
-
-// MARK: - a PS4 game
-
-/// A PS4 game from Documents/PS4 Games: Play, and what it is. Run by the PS4 layer (libhuskps4.dylib) on Husk's JIT.
-struct PS4GamePage: View {
-    let game: PS4Game
-    @ObservedObject private var jit = JITCoordinator.shared
-    @State private var playing = false
-    @State private var confirmQuit = false
-
-    private var item: LibraryItem { .ps4(game) }
-
-    /// QEMU Android, or another game, still holds this process.
-    private var blockedBy: String? {
-        if Router.shared.androidStarted { return "Android" }
-        guard let loaded = husk_native_loaded_apk().map({ String(cString: $0) }), loaded != game.libraryID else { return nil }
-        return GamePage.name(ofLoaded: loaded)
-    }
-
-    private func playPS4() {
-        playing = true
-    }
-
-    /// The same facts as an Android game's: version, how long it has been played, and when last.
-    private var facts: [(symbol: String, text: String)] {
-        var f: [(symbol: String, text: String)] = [("cpu", "PS4 layer" + (game.version.map { "\nv\($0)" } ?? ""))]
-        let t = Playtime.seconds(item.id)
-        f.append(("gamecontroller", t > 0 ? Playtime.text(t) + " played" : "Not played yet"))
-        if let d = game.lastPlayed {
-            let r = RelativeDateTimeFormatter(); r.unitsStyle = .short
-            f.append(("clock", "Last played\n" + r.localizedString(for: d, relativeTo: Date())))
-        }
-        return f
-    }
-
-    var body: some View {
-        HuskPageList {
-            PageHero(item: item, subtitle: "", facts: facts) { primary }
-                .heroRow()
-            if !PS4Store.available {
-                Section {
-                    Text(PS4Store.moduleURL == nil
-                         ? "This build of Husk does not include the PS4 layer."
-                         : "PS4 games need iOS 17.4 or later.")
-                        .foregroundStyle(.secondary)
-                }
-            }
-            Section("About") {
-                LabeledContent("Runs With", value: "Husk's PS4 layer")
-                LabeledContent("Title ID", value: game.titleID)
-                if let v = game.version { LabeledContent("Version", value: v) }
-                LabeledContent("Last Played", value: game.lastPlayed.map { $0.formatted(date: .abbreviated, time: .shortened) } ?? "Never")
-                LabeledContent("Folder", value: "PS4 Games/" + game.folder.lastPathComponent)
-            }
-        }
-        .listStyle(.insetGrouped)
-        .navigationTitle(game.title)
-        .navigationBarTitleDisplayMode(.inline)
-        .fullScreenCover(isPresented: $playing) { PS4PlayView(game: game) }
-        .confirmationDialog("Close Husk?", isPresented: $confirmQuit, titleVisibility: .visible) {
-            Button("Close Husk") {
-                Router.shared.switchTo(game.libraryID)
-                CrashReport.gameEnded()
-                HuskLog.flushNow()
-                exit(0)
-            }
-        } message: {
-            Text("\(blockedBy ?? "The other game") is still loaded and only one game can run per session. Husk closes; open it again and \(game.title) starts by itself.")
-        }
-        .id(jit.attachGeneration)
-        .onAppear {
-            guard Router.shared.autoPlay == game.libraryID, Launcher.jitOn, blockedBy == nil, PS4Store.available else { return }
-            Router.shared.autoPlay = nil
-            playPS4()
-        }
-    }
-
-    @ViewBuilder
-    private var primary: some View {
-        if !PS4Store.available {
-            BigButton(title: "Can't Play Here", systemImage: "xmark.octagon", prominent: false) { }.disabled(true)
-        } else if blockedBy != nil {
-            BigButton(title: "Close Husk to Play", systemImage: "xmark.circle", prominent: false) { confirmQuit = true }
-        } else if !Launcher.jitOn {
-            if jit.busy {
-                HStack(spacing: 10) { ProgressView(); Text(jit.status ?? "Turning on JIT…").foregroundStyle(.secondary) }
-                    .frame(maxWidth: .infinity).frame(height: 50)
-            } else {
-                BigButton(title: "Turn On JIT to Play", systemImage: "bolt.fill", action: turnOnJIT)
-            }
-        } else {
-            BigButton(title: "Play", systemImage: "play.fill") { playPS4() }
         }
     }
 }

@@ -12,12 +12,10 @@ enum LibraryItem: Identifiable, Hashable {
     case game(TLApp)
     case app(AndroidHost.Package)
     case android
-    case ps4(PS4Game)
 
     var id: String {
         switch self {
         case .game(let g): return "tl:" + g.id
-        case .ps4(let g): return g.libraryID
         case .app(let p): return "android:" + p.name
         case .android: return "android-system"
         }
@@ -31,7 +29,6 @@ enum LibraryItem: Identifiable, Hashable {
         case .game(let g): return g.label
         case .app(let p): return p.label
         case .android: return "Android"
-        case .ps4(let g): return g.title
         }
     }
 
@@ -40,7 +37,6 @@ enum LibraryItem: Identifiable, Hashable {
         case .game(let g): return g.iconPath
         case .app(let p): return p.iconPath
         case .android: return nil
-        case .ps4(let g): return g.iconPath
         }
     }
 
@@ -50,7 +46,6 @@ enum LibraryItem: Identifiable, Hashable {
         case .game(let g): return (g.report?.nativeEngine != .flutter && g.report?.engine != "Flutter" && g.report?.webKind == nil) || g.isGameCategory
         case .app(let p): return p.category == "Game"
         case .android: return false
-        case .ps4: return true
         }
     }
 
@@ -59,15 +54,11 @@ enum LibraryItem: Identifiable, Hashable {
         case .game(let g): return g.packageName
         case .app(let p): return p.name
         case .android: return nil
-        case .ps4: return nil
         }
     }
 
     /// A big picture for the item, where it has one.
-    @MainActor var artworkPath: String? {
-        if case .ps4(let g) = self { return g.artPath }   // the game's own hero picture (pic1)
-        return nil
-    }
+    @MainActor var artworkPath: String? { nil }
 
     var runsInAndroid: Bool {
         if case .app = self { return true }
@@ -77,7 +68,6 @@ enum LibraryItem: Identifiable, Hashable {
     var lastUsed: Date? {
         switch self {
         case .game(let g): return g.lastPlayed
-        case .ps4(let g): return g.lastPlayed
         case .app(let p): return p.lastUsed
         case .android: return UserDefaults.standard.object(forKey: "husk.android.lastOpened") as? Date
         }
@@ -88,7 +78,6 @@ enum LibraryItem: Identifiable, Hashable {
         case .game(let g): return .game(g.id)
         case .app(let p): return .android(p)
         case .android: return .androidSystem
-        case .ps4(let g): return .ps4(g.titleID)
         }
     }
 
@@ -143,24 +132,22 @@ enum LibraryIconSize: String, CaseIterable, Identifiable {
     }
 }
 
-/// The Library's pills: everything, Android games, PS4 games, or apps.
+/// The Library's pills: everything, Android games, or apps.
 enum LibraryPill: String, CaseIterable, Identifiable {
-    case all, android, ps4, apps
+    case all, android, apps
     var id: String { rawValue }
     var title: String {
         switch self {
         case .all: return "All"
         case .android: return "Android"
-        case .ps4: return "PS4"
         case .apps: return "Apps"
         }
     }
     func includes(_ i: LibraryItem) -> Bool {
         switch self {
         case .all: return true
-        case .android: return !i.isPS4 && i.isGame
-        case .ps4: return i.isPS4
-        case .apps: return !i.isPS4 && !i.isGame
+        case .android: return i.isGame
+        case .apps: return !i.isGame
         }
     }
 }
@@ -169,7 +156,7 @@ enum LibraryPill: String, CaseIterable, Identifiable {
 @MainActor
 enum Launcher {
     static func items(store: TranslationLayerStore, host: AndroidHost) -> [LibraryItem] {
-        store.apps.map(LibraryItem.game) + PS4Store.shared.games.map(LibraryItem.ps4) + host.packages.map(LibraryItem.app)
+        store.apps.map(LibraryItem.game) + host.packages.map(LibraryItem.app)
     }
 
     /// Most recently used first; never-used ones after, by name.
@@ -190,7 +177,6 @@ enum Launcher {
     static func play(_ item: LibraryItem, push: (LibraryRoute) -> Void) {
         switch item {
         case .game(let g): Router.shared.autoPlay = g.id
-        case .ps4(let g): Router.shared.autoPlay = g.libraryID
         default: break
         }
         push(item.route)
@@ -204,7 +190,6 @@ struct HomeView: View {
     @ObservedObject private var router = Router.shared
     @ObservedObject private var store = TranslationLayerStore.shared
     @ObservedObject private var host = AndroidHost.shared
-    @ObservedObject private var ps4 = PS4Store.shared
     @ObservedObject private var jit = JITCoordinator.shared
     @ObservedObject private var incoming = IncomingFiles.shared
     @ObservedObject private var statuses = GameStatusStore.shared
@@ -381,10 +366,9 @@ struct HomeGameTile: View {
 }
 
 extension LibraryItem {
-    /// "Android", "PS4" or "App": the platform as a word under a tile.
+    /// The platform as a word under a tile.
     var platformShort: String {
         switch self {
-        case .ps4: return "PS4"
         case .app, .android: return "Android"
         case .game: return "Android"
         }
@@ -676,8 +660,7 @@ private struct WelcomeCard: View {
                     .font(.system(size: 26, weight: .heavy))
                     .foregroundStyle(Console.text)
                 Text("Pick an APK or a bundle (.xapk, .apkm, .apks), or share one to Husk from Files or Safari. Games run "
-                   + "straight on your iPhone. Other apps run inside Android. PS4 games are extracted folders put in "
-                   + "Husk's PS4 Games folder.")
+                   + "straight on your iPhone. Other apps run inside Android.")
                     .font(.subheadline)
                     .foregroundStyle(Console.textDim)
                     .fixedSize(horizontal: false, vertical: true)
@@ -785,7 +768,6 @@ struct LibraryScreen: View {
     @ObservedObject private var router = Router.shared
     @ObservedObject private var store = TranslationLayerStore.shared
     @ObservedObject private var host = AndroidHost.shared
-    @ObservedObject private var ps4 = PS4Store.shared
     @ObservedObject private var guest = GuestImage.shared
     @ObservedObject private var statuses = GameStatusStore.shared
     @ObservedObject private var compat = CompatibilityStore.shared
@@ -826,19 +808,7 @@ struct LibraryScreen: View {
                         .filter(pill.includes)
                         .filter { matches(query, $0.title) }
                         .sorted { $0.title.localizedCaseInsensitiveCompare($1.title) == .orderedAscending }
-                    let playstation = items.filter(\.isPS4)
-                    let android = items.filter { !$0.isPS4 }
-
-                    if pill == .all || pill == .ps4 {
-                        section("PlayStation 4", playstation,
-                                empty: pill == .ps4 && query.isEmpty
-                                    ? (PS4Store.available ? "Put an extracted game folder in Husk's PS4 Games folder in Files."
-                                                          : "PS4 games need iOS 17.4 or later.")
-                                    : nil)
-                    }
-                    if pill != .ps4 {
-                        section(pill == .apps ? "Apps" : "Android", android, empty: query.isEmpty && pill == .all ? "Add a game with the + button." : nil)
-                    }
+                    section(pill == .apps ? "Apps" : "Android", items, empty: query.isEmpty && pill == .all ? "Add a game with the + button." : nil)
                     if !query.isEmpty, items.isEmpty { NoResults(query: query) }
                 }
                 .padding(.horizontal, 20)
@@ -908,7 +878,6 @@ struct LibraryScreen: View {
             if AndroidHost.shared.isReady { return "Running" }
             return guest.state == .ready ? nil : "Not installed"
         case .app: return "Emulator"
-        case .ps4: return PS4Store.available ? nil : "Needs iOS 17.4"
         }
     }
 }
@@ -1224,8 +1193,6 @@ private struct LibraryRouteView: View {
             AndroidAppPage(app: pkg)
         case .androidSystem:
             AndroidSystemPage()
-        case .ps4(let id):
-            if let game = PS4Store.shared.game(id) { PS4GamePage(game: game) } else { GoneView() }
         }
     }
 }
