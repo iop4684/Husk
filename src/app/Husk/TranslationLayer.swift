@@ -186,6 +186,19 @@ final class TranslationLayerStore: ObservableObject {
     @Published private(set) var checks: [TLCheck] = []
     @Published private(set) var checking = false
     @Published var lastError: String?
+    /// An APK that turned out to be a game already in the library. Its copy waits in its own folder until the user says whether it
+    /// replaces the one they have (keeping that one's saves and settings) or stays as a second copy.
+    @Published private(set) var pendingReplace: PendingReplace?
+    /// Something to tell the user once, such as an update that could not be put in place.
+    @Published var notice: String?
+
+    struct PendingReplace: Identifiable {
+        /// The new copy's folder.
+        let id: String
+        let existing: TLApp
+        /// Whether the APKs were moved in from Husk's own folder, so the next one waiting there is taken in after the choice.
+        let moved: Bool
+    }
 
     private init() { reload() }
 
@@ -276,7 +289,7 @@ final class TranslationLayerStore: ObservableObject {
     nonisolated static func importCopy(_ urls: [URL]) -> String? {
         let fm = FileManager.default
         let before = Set((try? fm.contentsOfDirectory(atPath: TranslationLayer.root.path)) ?? [])
-        guard !urls.isEmpty, ingest(urls, move: false) == nil else { return nil }
+        guard !urls.isEmpty, ingest(urls, move: false).failure == nil else { return nil }
         let after = Set((try? fm.contentsOfDirectory(atPath: TranslationLayer.root.path)) ?? [])
         return after.subtracting(before).first
     }
@@ -286,13 +299,130 @@ final class TranslationLayerStore: ObservableObject {
         busy = urls.count == 1 ? "Adding \(urls[0].lastPathComponent)…"
                                : "Adding \(urls.count) APKs…"
         Task.detached(priority: .userInitiated) {
-            let failure = Self.ingest(urls, move: move)
+            let (failure, newID) = Self.ingest(urls, move: move)
             await MainActor.run {
                 self.busy = nil
                 self.lastError = failure
+                // The same game (by its package name) is already here: ask before the library shows two of it.
+                if failure == nil, let newID, let existing = self.sameGame(as: newID) {
+                    HuskLog.log("tl", "\(newID) is \(existing.packageName ?? "?"), already in the library as \(existing.id): asking")
+                    self.pendingReplace = PendingReplace(id: newID, existing: existing, moved: move)
+                    return
+                }
                 self.reload()
                 if failure == nil, move { self.adoptDroppedAPKs() }      // the next one waiting, if several were put there
             }
+        }
+    }
+
+    /// The game in the library with the same package name as the copy just added, if there is one: the one played last.
+    private func sameGame(as newID: String) -> TLApp? {
+        let file = TranslationLayer.root.appendingPathComponent(newID, isDirectory: true).appendingPathComponent("package.txt")
+        guard let package = (try? String(contentsOf: file, encoding: .utf8))?.trimmingCharacters(in: .whitespacesAndNewlines),
+              !package.isEmpty else { return nil }
+        return apps.filter { $0.id != newID && $0.packageName == package }
+            .max { ($0.lastPlayed ?? .distantPast) < ($1.lastPlayed ?? .distantPast) }
+    }
+
+    /// Whether the game runs from this folder in this session: its files cannot be swapped until Husk is closed.
+    func isLoaded(_ app: TLApp) -> Bool {
+        guard let loaded = husk_native_loaded_apk().map({ String(cString: $0) }) else { return false }
+        return loaded.hasPrefix(TranslationLayer.root.appendingPathComponent(app.id, isDirectory: true).path + "/")
+    }
+
+    /// Keep the new copy as a game of its own, beside the one already there.
+    func keepAsNew() {
+        guard let pending = pendingReplace else { return }
+        pendingReplace = nil
+        reload()
+        if pending.moved { adoptDroppedAPKs() }
+    }
+
+    /// Do not add the new copy after all.
+    func discardNew() {
+        guard let pending = pendingReplace else { return }
+        pendingReplace = nil
+        try? FileManager.default.removeItem(at: TranslationLayer.root.appendingPathComponent(pending.id, isDirectory: true))
+        HuskLog.log("tl", "dropped the new copy of \(pending.existing.label)")
+        reload()
+        if pending.moved { adoptDroppedAPKs() }
+    }
+
+    /// Put the new copy's APKs in place of the old game's, in the old game's folder, so its saves, settings and playtime stay.
+    func replaceExisting() {
+        guard let pending = pendingReplace else { return }
+        pendingReplace = nil
+        if isLoaded(pending.existing) {
+            notice = "\(pending.existing.label) is open in this session. Close Husk completely, open it again and import the APK again to replace it."
+            discardNewFolder(pending.id)
+            reload()
+            return
+        }
+        busy = "Updating \(pending.existing.label)…"
+        let existingID = pending.existing.id, newID = pending.id, moved = pending.moved
+        Task.detached(priority: .userInitiated) {
+            let failure = Self.replace(existingID, with: newID)
+            await MainActor.run {
+                self.busy = nil
+                self.lastError = failure
+                if let failure { self.notice = failure }
+                self.reload()
+                if failure == nil, moved { self.adoptDroppedAPKs() }
+            }
+        }
+    }
+
+    private func discardNewFolder(_ id: String) {
+        try? FileManager.default.removeItem(at: TranslationLayer.root.appendingPathComponent(id, isDirectory: true))
+    }
+
+    /// What an app's folder holds that comes from its APKs, and is replaced with them. Everything else (the game's -data folders
+    /// with its saves, settings.json, last-played.txt) is the user's and stays.
+    nonisolated private static let fromAPK: Set<String> = ["obb", "label.txt", "icon.png", "icon-version.txt", "package.txt",
+                                                           "report.json", "scan-version.txt"]
+    /// Folders a game rebuilds by itself, built for the old version, so they are cleared when it is replaced.
+    nonisolated private static let rebuilt: Set<String> = ["cache", "il2cpp", "UnityShaderCache", "code_cache", "tmp"]
+
+    nonisolated private static func replace(_ existingID: String, with newID: String) -> String? {
+        let fm = FileManager.default
+        let old = TranslationLayer.root.appendingPathComponent(existingID, isDirectory: true)
+        let new = TranslationLayer.root.appendingPathComponent(newID, isDirectory: true)
+        let incoming = (try? fm.contentsOfDirectory(atPath: new.path)) ?? []
+        guard incoming.contains(where: { $0.lowercased().hasSuffix(".apk") }) else {
+            try? fm.removeItem(at: new)
+            return "The new copy has no APK in it, so the game was left as it was."
+        }
+        // An update that comes as the APK alone keeps the game's expansion files: most updates still use the ones it has.
+        let keepOBB = !incoming.contains("obb")
+        do {
+            for name in (try fm.contentsOfDirectory(atPath: old.path))
+            where name.lowercased().hasSuffix(".apk") || (fromAPK.contains(name) && !(name == "obb" && keepOBB)) {
+                try fm.removeItem(at: old.appendingPathComponent(name))
+            }
+            for name in incoming where name.lowercased().hasSuffix(".apk") || fromAPK.contains(name) {
+                try fm.moveItem(at: new.appendingPathComponent(name), to: old.appendingPathComponent(name))
+            }
+        } catch {
+            HuskLog.log("tl", "FAILED to replace \(existingID): \(error.localizedDescription)")
+            return "Husk could not put the new version in place: \(error.localizedDescription)"
+        }
+        try? fm.removeItem(at: new)
+        // The game's own data stays; only what it built for the old version goes.
+        for name in (try? fm.contentsOfDirectory(atPath: old.path)) ?? [] where name.hasSuffix("-data") || name == "web" {
+            clearRebuilt(old.appendingPathComponent(name, isDirectory: true), depth: 0)
+        }
+        HuskLog.log("tl", "replaced the APKs of \(existingID) with \(newID)'s; saves and settings kept")
+        return nil
+    }
+
+    nonisolated private static func clearRebuilt(_ dir: URL, depth: Int) {
+        guard depth < 4 else { return }
+        let fm = FileManager.default
+        for item in (try? fm.contentsOfDirectory(at: dir, includingPropertiesForKeys: [.isDirectoryKey, .isSymbolicLinkKey])) ?? [] {
+            let values = try? item.resourceValues(forKeys: [.isDirectoryKey, .isSymbolicLinkKey])
+            guard values?.isDirectory == true, values?.isSymbolicLink != true else { continue }
+            if rebuilt.contains(item.lastPathComponent) { try? fm.removeItem(at: item) }
+            else { clearRebuilt(item, depth: depth + 1) }
         }
     }
 
@@ -361,8 +491,8 @@ final class TranslationLayerStore: ObservableObject {
                         .trimmingCharacters(in: .whitespacesAndNewlines))
     }
 
-    /// Copy, name, scan. Returns what went wrong, if anything did.
-    nonisolated private static func ingest(_ urls: [URL], move: Bool = false) -> String? {
+    /// Copy, name, scan. Returns what went wrong, if anything did, and the new app's folder name.
+    nonisolated private static func ingest(_ urls: [URL], move: Bool = false) -> (failure: String?, id: String?) {
         let fm = FileManager.default
         let dir = TranslationLayer.root.appendingPathComponent(UUID().uuidString,
                                                                isDirectory: true)
@@ -402,7 +532,7 @@ final class TranslationLayerStore: ObservableObject {
         } catch {
             try? fm.removeItem(at: dir)
             HuskLog.log("tl", "FAILED to add: \(error.localizedDescription)")
-            return "Husk could not copy it: \(error.localizedDescription)"
+            return ("Husk could not copy it: \(error.localizedDescription)", nil)
         }
 
         let apks = orderedAPKs(((try? fm.contentsOfDirectory(atPath: dir.path)) ?? [])
@@ -413,7 +543,7 @@ final class TranslationLayerStore: ObservableObject {
         try? Data(json.utf8).write(to: dir.appendingPathComponent("report.json"))
         try? "\(scanVersion)".write(to: dir.appendingPathComponent("scan-version.txt"), atomically: true, encoding: .utf8)
         HuskLog.log("tl", "report for \(dir.lastPathComponent): \(json)")
-        return nil
+        return (nil, dir.lastPathComponent)
     }
 
     /// The app's own name and icon, from its manifest and resource table --

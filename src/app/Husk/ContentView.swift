@@ -196,6 +196,8 @@ struct ContentView: View {
         } message: {
             Text(guest.update.detail)
         }
+        // An APK of a game that is already in the library: update that one, or keep both. Downloads asks from its own sheet.
+        .replacePrompt(active: !router.showDownloads)
         .sheet(isPresented: $massTest.shareResults) { ShareSheet(items: [MassTest.resultsURL]) }
         .onAppear {
             crash.checkPreviousRun()
@@ -741,4 +743,37 @@ enum AutoStart {
     }
 
     static func end() { try? FileManager.default.removeItem(atPath: marker) }
+}
+
+/// The question asked when an imported APK is a game already in the library (the same package name): replace that one, keeping its
+/// saves and settings, or keep both, like LiveContainer asks. Shown by whichever screen is in front, so a sheet does not hide it.
+private struct ReplacePrompt: ViewModifier {
+    let active: Bool
+    @ObservedObject private var store = TranslationLayerStore.shared
+
+    func body(content: Content) -> some View {
+        content
+            .alert("\(store.pendingReplace?.existing.label ?? "This Game") Is Already in Your Library",
+                   isPresented: Binding(get: { active && store.pendingReplace != nil }, set: { _ in })) {
+                if let pending = store.pendingReplace, !store.isLoaded(pending.existing) {
+                    Button("Replace") { store.replaceExisting() }
+                }
+                Button("Add as New") { store.keepAsNew() }
+                Button("Cancel", role: .cancel) { store.discardNew() }
+            } message: {
+                if let pending = store.pendingReplace, store.isLoaded(pending.existing) {
+                    Text("It is open in this session, so it can't be replaced now. Close Husk completely, open it again and import the APK again to replace it.")
+                } else {
+                    Text("Replace puts in the new version and keeps your saves and settings. Add as New keeps both.")
+                }
+            }
+            .alert(store.notice ?? "", isPresented: Binding(get: { active && store.notice != nil && store.pendingReplace == nil },
+                                                            set: { if !$0 { store.notice = nil } })) {
+                Button("OK", role: .cancel) { store.notice = nil }
+            }
+    }
+}
+
+extension View {
+    func replacePrompt(active: Bool) -> some View { modifier(ReplacePrompt(active: active)) }
 }

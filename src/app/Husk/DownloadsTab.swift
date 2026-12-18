@@ -55,6 +55,7 @@ struct DownloadsTab: View {
             }
             .sheet(isPresented: $adding) { AddDownloadSheet() }
         }
+        .replacePrompt(active: true)
     }
 
     @ViewBuilder private var updatesSection: some View {
