@@ -242,6 +242,15 @@ const char *tl_path_resolve(const char *path, char *buf, size_t n)
             }
         }
     }
+    /* .../base.apk, the name Android gives every app's APK, where there is no such file: the APK Husk runs, which keeps its own name.
+     * Code that finds its APK beside its libraries takes the folder above lib/ (from dladdr or /proc/self/maps) and adds /base.apk:
+     * Sprig, the mod loader of PvZ Heroes mods, reads its card icons and bundles from the APK that way. */
+    {
+        size_t pl = strlen(path);
+        const char *apk = tl_ld_main_apk();
+        struct stat st;
+        if (apk && pl > 9 && !strcmp(path + pl - 9, "/base.apk") && stat(path, &st) != 0) { snprintf(buf, n, "%s", apk); return buf; }
+    }
     /* /data/user/0/<package> and /data/data/<package>: the app's own folder, as Android names it -- short, where the real one on a
        phone is ~150 characters (p4a's launcher allows its script path 128) */
     {

@@ -772,12 +772,39 @@ static char *bionic_dlerror(void)
 }
 
 typedef struct { const char *dli_fname; void *dli_fbase; const char *dli_sname; void *dli_saddr; } guest_dl_info;
+
+/* A library loaded by its bare name (System.loadLibrary, from the APK) is named by a path in the app's lib folder, as
+ * /proc/self/maps names it: Android's dladdr gives a full path, and code that finds its APK from it takes the folder above lib/
+ * and adds /base.apk, which tl_path_resolve answers with the APK. Kept for good: dladdr's caller keeps the pointer. */
+static const char *dl_full_name(const char *ln)
+{
+    if (!ln || !ln[0] || strchr(ln, '/')) return ln;
+    const char *tl_data_dir(void);
+    static pthread_mutex_t m = PTHREAD_MUTEX_INITIALIZER;
+    static struct { char *name, *full; } names[96];
+    static int count;
+    const char *r = ln;
+    pthread_mutex_lock(&m);
+    int i = 0;
+    for (; i < count; i++) if (!strcmp(names[i].name, ln)) break;
+    if (i == count && count < 96) {
+        char full[1024];
+        snprintf(full, sizeof(full), "%s/lib/%s", tl_data_dir(), ln);
+        names[count].name = strdup(ln);
+        names[count].full = strdup(full);
+        if (names[count].name && names[count].full) count++;
+    }
+    if (i < count) r = names[i].full;
+    pthread_mutex_unlock(&m);
+    return r;
+}
+
 static int bionic_dladdr(const void *addr, guest_dl_info *info)
 {
     const char *ln = NULL; const void *sa = NULL;
     const char *sym = tl_ld_symbol_at(addr, &ln, &sa);
     if (!ln) return 0;
-    info->dli_fname = ln;
+    info->dli_fname = dl_full_name(ln);
     /* The base of the library the address is in: Geode computes every hook address from the game's. */
     info->dli_fbase = tl_ld_lib_base(tl_ld_lib_of(addr));
     info->dli_sname = sym;
