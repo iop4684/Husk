@@ -663,7 +663,28 @@ static long b_read(int fd, void *p, size_t n)
         if (r > 0) v->pos += (uint64_t)r;
         return r;
     }
-    TL_ERRNO_BEGIN(); long r = read(fd, p, n); int e = errno; TL_ERRNO_END();
+    TL_ERRNO_BEGIN(); long r = read(fd, p, n); int e = errno;
+    /* A read of a file in the app's storage that fails for a passing reason (interrupted, busy, an I/O hiccup) is tried again
+     * before the game sees it: Unity reports any such error as ERROR_GEN_FAILURE and gives up, and PvZ Heroes then stays on
+     * its loading screen. Each failure is logged with the file, so one that persists can be found. */
+    bool regular = false;
+    if (r < 0) { struct stat st; regular = fstat(fd, &st) == 0 && S_ISREG(st.st_mode); }
+    if (r < 0 && regular && (e == EINTR || e == EAGAIN || e == EIO || e == EDEADLK)) {
+        for (int tries = 0; tries < 5 && r < 0 && (e == EINTR || e == EAGAIN || e == EIO || e == EDEADLK); tries++) {
+            if (tries) usleep(2000u << tries);
+            errno = 0; r = read(fd, p, n); e = errno;
+        }
+    }
+    if (r < 0 && regular) {
+        static int said;
+        if (__atomic_fetch_add(&said, 1, __ATOMIC_RELAXED) < 40) {
+            char path[PATH_MAX] = "?";
+            if (fcntl(fd, F_GETPATH, path) == -1) snprintf(path, sizeof(path), "?");
+            tl_log_line("file: read(fd %d, %zu bytes) of %s failed: %s (%d)", fd, n, path, strerror(e), e);
+        }
+    }
+    errno = r < 0 ? e : 0;
+    TL_ERRNO_END();
     { static int tr = -1; if (tr < 0) tr = getenv("TL_TIMERFD_TRACE") ? 1 : 0;
       bool tl_timerfd_is(int fd);
       if (tr && tl_timerfd_is(fd)) { char nm[32] = ""; pthread_getname_np(pthread_self(), nm, sizeof(nm)); tl_log_line("timerfd[%s]: read fd %d -> %ld errno %d", nm, fd, r, r < 0 ? e : 0); } }
@@ -737,10 +758,18 @@ static long b_lseek(int fd, long off, int whence)
     }
     TL_ERRNO_BEGIN(); long r = lseek(fd, off, whence); TL_ERRNO_END(); return r;
 }
-static int b_dup(int fd) { TL_ERRNO_BEGIN(); int r = dup(fd); TL_ERRNO_END(); return r; }
+/* A descriptor made a copy of another (dup, dup2, dup3) is what that one is: a window into the APK when that one is, and an
+ * ordinary file when it is not, whatever the number held before. */
+void tl_vfd_copied(int from, int to)
+{
+    if (to < 0 || to >= 4096 || from == to) return;
+    if (vfd_is(from)) g_vfd[to] = g_vfd[from];
+    else g_vfd[to].on = false;
+}
+static int b_dup(int fd) { TL_ERRNO_BEGIN(); int r = dup(fd); TL_ERRNO_END(); if (r >= 0) tl_vfd_copied(fd, r); return r; }
 /* The host's stdin/stdout/stderr stay the host's: apps that send stdout/stderr to logcat dup2 a pipe over them (Waze), which
  * would swallow Husk's own log. The redirect is reported done; their pipe simply stays empty. */
-static int b_dup2(int a, int b) { if (b >= 0 && b <= 2 && a != b) return b; TL_ERRNO_BEGIN(); int r = dup2(a, b); if (r >= 0 && a != b) tl_atomic_closed(b); TL_ERRNO_END(); return r; }
+static int b_dup2(int a, int b) { if (b >= 0 && b <= 2 && a != b) return b; TL_ERRNO_BEGIN(); int r = dup2(a, b); if (r >= 0 && a != b) { tl_atomic_closed(b); tl_vfd_copied(a, b); } TL_ERRNO_END(); return r; }
 static int b_pipe(int fds[2]) { TL_ERRNO_BEGIN(); int r = pipe(fds); TL_ERRNO_END(); return r; }
 static int b_fsync(int fd) { TL_ERRNO_BEGIN(); int r = fsync(fd); TL_ERRNO_END(); return r; }
 static int b_ftruncate(int fd, long n) { TL_ERRNO_BEGIN(); int r = ftruncate(fd, n); TL_ERRNO_END(); return r; }
@@ -1957,8 +1986,10 @@ static long linux_syscall_impl(long a0, long a1, long a2, long a3, long a4, long
         int fd = b_open((const char *)a1, (int)a2, (unsigned)a3);
         return fd < 0 ? -*tl_guest_errno_ptr() : fd;
     }
-    case 57: { int r = close((int)a0); if (r == 0) tl_atomic_closed((int)a0); return r < 0 ? -tl_errno_to_guest(errno) : r; }
-    case 63: { long r = read((int)a0, (void *)a1, (size_t)a2); return r < 0 ? -tl_errno_to_guest(errno) : r; }
+    /* close and read by raw system call go through the same shims as the calls, so the APK windows and crash-safe saves the
+     * descriptor stands for are kept track of (a raw close used to leave a window open on a number the next file then got) */
+    case 57: { int r = b_close((int)a0); return r < 0 ? -*tl_guest_errno_ptr() : r; }
+    case 63: { long r = b_read((int)a0, (void *)a1, (size_t)a2); return r < 0 ? -*tl_guest_errno_ptr() : r; }
     case 64: { long r = write((int)a0, (const void *)a1, (size_t)a2); return r < 0 ? -tl_errno_to_guest(errno) : r; }
     case 113: { int r = clock_gettime(clock_to_darwin((int)a0), (struct timespec *)a1); return r < 0 ? -tl_errno_to_guest(errno) : 0; }
     case 169: return b_gettimeofday((int64_t *)a0, (void *)a1);
@@ -1982,7 +2013,7 @@ static long linux_syscall_impl(long a0, long a1, long a2, long a3, long a4, long
         char buf[1024]; const char *p = tl_path_resolve((const char *)a1, buf, sizeof(buf));
         return access(p, (int)a2) ? -tl_errno_to_guest(errno) : 0;
     }
-    case 62: { off_t r = lseek((int)a0, (off_t)a1, (int)a2); return r < 0 ? -tl_errno_to_guest(errno) : (long)r; }
+    case 62: { long r = b_lseek((int)a0, (long)a1, (int)a2); return r < 0 ? -*tl_guest_errno_ptr() : r; }
     case 101: { int r = nanosleep((const struct timespec *)a0, (struct timespec *)a1); return r < 0 ? -tl_errno_to_guest(errno) : 0; }
     case 124: sched_yield(); return 0;
     case 132: return 0;                                                                 /* sigaltstack: accepted (guest handlers are not installed) */

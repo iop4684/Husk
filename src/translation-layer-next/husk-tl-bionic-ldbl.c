@@ -175,6 +175,7 @@ static int b_dup3(int old, int nw, int flags)
 {
     if (nw >= 0 && nw <= 2 && old != nw) return nw;                 /* stdio stays the host's (see b_dup2) */
     int r = dup2(old, nw);
+    if (r >= 0 && old != nw) { void tl_atomic_closed(int fd); void tl_vfd_copied(int from, int to); tl_atomic_closed(nw); tl_vfd_copied(old, nw); }
     if (r >= 0 && (flags & 0x80000 /* O_CLOEXEC */)) fcntl(r, F_SETFD, FD_CLOEXEC);
     return r;
 }
