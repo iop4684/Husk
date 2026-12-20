@@ -675,6 +675,14 @@ static long b_read(int fd, void *p, size_t n)
             errno = 0; r = read(fd, p, n); e = errno;
         }
     }
+    /* A buffer in the executable view of the JIT region is writable only through the other view: the kernel cannot store into it
+     * (EFAULT, "Bad address"), so the bytes go in through the writable view. */
+    if (r < 0 && e == EFAULT && n && tl_xmem_is_rx(p) && tl_xmem_is_rx((const uint8_t *)p + n - 1)) {
+        errno = 0; r = read(fd, (uint8_t *)p + tl_xmem_delta(), n); e = errno;
+        if (r > 0) tl_xmem_flush(p, (size_t)r);
+        static int told;
+        if (!told++) tl_log_line("file: a read into the JIT region's executable view went through its writable view");
+    }
     if (r < 0 && regular) {
         static int said;
         if (__atomic_fetch_add(&said, 1, __ATOMIC_RELAXED) < 40) {
@@ -1442,6 +1450,21 @@ size_t tl_mm_address_space_used(size_t *guest)
 }
 
 void *tl_ld_map_code(const char *path, uint64_t off, size_t len, void *at);
+/* Whether the code mapping memory is a runtime whose heap this is (IL2CPP's or Mono's garbage collector, Unity's allocator), not a
+ * JIT writing machine code: such memory must be plain memory, read and written at full speed and by the kernel. */
+static bool mmap_from_gc_heap(void *ret)
+{
+    tl_lib *caller = tl_ld_lib_of(ret);
+    const char *nm = caller ? tl_ld_lib_name(caller) : NULL;
+    if (!nm) return false;
+    static const char *const heaps[] = { "libil2cpp.so", "libunity.so", "libmonosgen-2.0.so", "libmono.so", "libmain.so" };
+    for (size_t i = 0; i < sizeof(heaps) / sizeof(heaps[0]); i++) {
+        size_t l = strlen(heaps[i]), nl = strlen(nm);
+        if (nl >= l && !strcmp(nm + nl - l, heaps[i]) && (nl == l || nm[nl - l - 1] == '/')) return true;
+    }
+    return false;
+}
+
 static void *b_mmap(void *addr, size_t len, int prot, int flags, int fd, long off)
 {
     if (fd >= 0 && husk_binder_is_fd(fd)) return husk_binder_mmap(fd, len);
@@ -1475,8 +1498,11 @@ static void *b_mmap(void *addr, size_t len, int prot, int flags, int fd, long of
      * own code with a hint, writes the machine code, then makes it executable with mprotect -- which on a phone "succeeds" and
      * then faults. An anonymous, code-sized, writable mapping hinted near the region comes from the region instead: its stores
      * go through the writable view (code-write emulation), and mprotect there is a yes. TL_PHONE_JIT=1 does this on a Mac too. */
+    /* Not for a garbage collector's heap, which is also mapped with a hint (the end of its last block) and can land near the
+     * region: Unity's IL2CPP (Boehm) heap there had every store fault through the emulation, and the kernel failed reads into
+     * it with EFAULT ("Bad address"), which PvZ Heroes' loader took for a broken file and stopped on. */
     if (addr && !(prot & PROT_EXEC) && (prot & PROT_WRITE) && (flags & 0x20) && !(flags & 0x10) && len <= (32u << 20)
-        && tl_codewrite_enabled() && phone_jit() && tl_xmem_near(addr, 256u << 20)) {
+        && tl_codewrite_enabled() && phone_jit() && tl_xmem_near(addr, 256u << 20) && !mmap_from_gc_heap(__builtin_return_address(0))) {
         uint8_t *rx, *rw;
         size_t n = (len + TL_XMEM_PAGE - 1) & ~(size_t)(TL_XMEM_PAGE - 1);
         if (tl_xmem_alloc(n, &rx, &rw)) {
