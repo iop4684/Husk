@@ -1455,13 +1455,10 @@ void *tl_ld_map_code(const char *path, uint64_t off, size_t len, void *at);
 static bool mmap_from_gc_heap(void *ret)
 {
     tl_lib *caller = tl_ld_lib_of(ret);
-    const char *nm = caller ? tl_ld_lib_name(caller) : NULL;
+    const char *nm = caller ? tl_ld_lib_soname(caller) : NULL;
     if (!nm) return false;
     static const char *const heaps[] = { "libil2cpp.so", "libunity.so", "libmonosgen-2.0.so", "libmono.so", "libmain.so" };
-    for (size_t i = 0; i < sizeof(heaps) / sizeof(heaps[0]); i++) {
-        size_t l = strlen(heaps[i]), nl = strlen(nm);
-        if (nl >= l && !strcmp(nm + nl - l, heaps[i]) && (nl == l || nm[nl - l - 1] == '/')) return true;
-    }
+    for (size_t i = 0; i < sizeof(heaps) / sizeof(heaps[0]); i++) if (!strcmp(nm, heaps[i])) return true;
     return false;
 }
 
@@ -1507,7 +1504,8 @@ static void *b_mmap(void *addr, size_t len, int prot, int flags, int fd, long of
         size_t n = (len + TL_XMEM_PAGE - 1) & ~(size_t)(TL_XMEM_PAGE - 1);
         if (tl_xmem_alloc(n, &rx, &rw)) {
             memset(rw, 0, n);
-            tl_note_once("a JIT's code memory (mmap hinted near the code) comes from the JIT region");
+            { static int said; if (said++ < 4) { tl_lib *c = tl_ld_lib_of(__builtin_return_address(0));
+              tl_log_line("bionic: a JIT's code memory (mmap hinted near the code, from %s) comes from the JIT region", c ? tl_ld_lib_soname(c) : "Husk"); } }
             mm_trace("mmap-jit", rx, len, prot, flags);
             return rx;
         }

@@ -62,7 +62,8 @@ enum {
 #define MAX_DEPS 48
 
 struct tl_lib {
-    char name[96];                 /* as asked for */
+    char name[1024];               /* as asked for: a whole path when loaded by one (96 bytes cut a library in a deep app folder,
+                                      LiveContainer's, down to ".../Documents/") */
     char soname[96];
     uint8_t *rx, *rw;              /* image: address of base_vaddr, in each view */
     uint64_t base_vaddr;
@@ -697,6 +698,7 @@ bool tl_ld_covers(const void *addr, size_t bytes)
 }
 
 const char *tl_ld_lib_name(const tl_lib *lib) { return lib ? lib->name : NULL; }
+const char *tl_ld_lib_soname(const tl_lib *lib) { return !lib ? NULL : lib->soname[0] ? lib->soname : base_name(lib->name); }
 
 const char *tl_ld_symbol_at(const void *addr, const char **lib_name, const void **sym_addr)
 {
