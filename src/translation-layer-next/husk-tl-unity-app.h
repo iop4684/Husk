@@ -123,6 +123,8 @@ void husk_native_set_safe_insets(int left, int top, int right, int bottom);
 /* Whether a game's own verbose and debug log lines (Android's V and D) go into Husk's log. Off by default: they are left out unless the
  * game's "Show Debug Messages" setting is on. Any time; it takes effect from the next line. */
 void husk_native_set_guest_debug_log(bool on);
+/* The most frames a second a game may present (0: no limit). Read on every frame, so it can change while the game runs. */
+void husk_native_set_frame_limit(int fps);
 /* Whether an SDL game's manifest asks for a portrait screen (the others are landscape). */
 int husk_sdl_apk_is_portrait(const char *apk);
 int husk_apk_orientation(const char *apk);

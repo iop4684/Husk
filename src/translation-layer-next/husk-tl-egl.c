@@ -427,6 +427,7 @@ static void tex_swap(EGLDisplay d, EGLSurface s, void *win)
 }
 static EGLBoolean w_eglSwapBuffers(EGLDisplay d, EGLSurface s)
 {
+    tl_frame_pace();
     void *texwin = tex_window_of(s);
     if (texwin) { tex_swap(d, s, texwin); return EGL_TRUE; }
     unsigned long n = atomic_fetch_add(&E.presented, 1) + 1;

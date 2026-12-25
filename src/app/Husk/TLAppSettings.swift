@@ -49,6 +49,14 @@ struct TLAppSettings: Codable, Equatable {
         }
     }
 
+    /// The most frames a second the game may draw. Fewer frames is less work for the phone, so less heat and battery. Games time
+    /// their movement by the clock, so they play at the same speed, only less smoothly.
+    enum FrameLimit: Int, Codable, CaseIterable, Identifiable {
+        case off = 0, fps60 = 60, fps45 = 45, fps30 = 30
+        var id: Int { rawValue }
+        var title: String { self == .off ? "No Limit" : "\(rawValue) fps" }
+    }
+
     /// When the on-screen controller is offered.
     enum PadMode: String, Codable, CaseIterable, Identifiable {
         /// For the games that cannot be played without a controller (Unreal, PC games through DXVK), when none is connected.
@@ -80,6 +88,7 @@ struct TLAppSettings: Codable, Equatable {
     var orientation: Orientation = .auto
     var window: WindowMode = .auto
     var resolution: Resolution = .high
+    var frameLimit: FrameLimit = .off
     /// The frames-per-second readout in the top bar.
     var showStats = true
     /// Start with nothing over the picture: no bar, no controller, no readout. Three fingers tapped together bring them back.
@@ -107,6 +116,7 @@ struct TLAppSettings: Codable, Equatable {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         orientation = try c.decodeIfPresent(Orientation.self, forKey: .orientation) ?? .auto
         resolution = try c.decodeIfPresent(Resolution.self, forKey: .resolution) ?? .high
+        frameLimit = try c.decodeIfPresent(FrameLimit.self, forKey: .frameLimit) ?? .off
         showStats = try c.decodeIfPresent(Bool.self, forKey: .showStats) ?? true
         cleanView = try c.decodeIfPresent(Bool.self, forKey: .cleanView) ?? false
         keepAwake = try c.decodeIfPresent(Bool.self, forKey: .keepAwake) ?? true
@@ -194,13 +204,17 @@ struct TLAppSettingsView: View {
                 Picker("Resolution", selection: $settings.resolution) {
                     ForEach(TLAppSettings.Resolution.allCases) { Text($0.title).tag($0) }
                 }
+                Picker("Frame Limit", selection: $settings.frameLimit) {
+                    ForEach(TLAppSettings.FrameLimit.allCases) { Text($0.title).tag($0) }
+                }
                 Toggle("Performance readout", isOn: $settings.showStats)
                 Toggle("Keep the screen on", isOn: $settings.keepAwake)
             } header: {
                 Text("Display")
             } footer: {
                 Text("\(settings.resolution.detail) Orientation and resolution apply the next time the game starts, and a game already "
-                   + "running in this session needs Husk closed and opened again.")
+                   + "running in this session needs Husk closed and opened again. A frame limit makes the phone do less work, so it "
+                   + "runs cooler; 30 fps suits card and puzzle games. It applies right away.")
             }
 
             Section {
@@ -291,6 +305,8 @@ struct TLAppSettingsView: View {
         .navigationTitle("Settings")
         .navigationBarTitleDisplayMode(.inline)
         .onChange(of: settings) { $0.save(app.id) }
+        // The limit is read on every frame, so a game that is running takes the new one at once.
+        .onChange(of: settings.frameLimit) { if inUse { husk_native_set_frame_limit(Int32($0.rawValue)) } }
         .onChange(of: settings.geode) { on in
             if on { Task { await geode.prepare(app) } } else { geode.remove(app) }
         }

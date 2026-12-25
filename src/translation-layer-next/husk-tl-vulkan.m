@@ -327,6 +327,7 @@ static int w_vkQueuePresentKHR(void *queue, const void *info)
 {
     static pfn_queue_present real;
     if (!real && V.lib) real = (pfn_queue_present)dlsym(V.lib, "vkQueuePresentKHR");
+    tl_frame_pace();
     unsigned long n = atomic_fetch_add(&V.frames, 1) + 1;
 #if TARGET_OS_OSX
     if (V.frame_dir[0] && n % (V.frame_every > 0 ? (unsigned)V.frame_every : 60u) == 0) capture_frame(queue, info);

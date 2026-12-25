@@ -93,6 +93,8 @@ const char *tl_sysprop(const char *name);
 
 /* The log. */
 void tl_log_line(const char *fmt, ...);
+/* Called just before a frame is presented (eglSwapBuffers, vkQueuePresentKHR): waits as long as the frame limit asks. */
+void tl_frame_pace(void);
 
 /* A one-line note, once per distinct text, for things that are stubbed. */
 void tl_note_once(const char *what);

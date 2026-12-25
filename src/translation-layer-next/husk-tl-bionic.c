@@ -21,6 +21,7 @@
 #include <string.h>
 #include <sys/sysctl.h>
 #include <sys/utsname.h>
+#include <time.h>
 #include <unistd.h>
 
 #include "husk-tl-ld.h"
@@ -271,12 +272,90 @@ static _Atomic bool g_guest_debug_log;
 void husk_native_set_guest_debug_log(bool on) { atomic_store(&g_guest_debug_log, on); }
 static inline bool log_wanted(int prio) { return !(prio == 2 || prio == 3) || atomic_load_explicit(&g_guest_debug_log, memory_order_relaxed); }
 
+/* ---------------------------------------------------------------- frame limit */
+
+/* The most frames a second a game may present, from the game's Frame Limit setting; 0 is no limit. Each present waits for its turn
+ * on a fixed beat, so frames come out evenly rather than in bursts. A frame that is late is not made up for with a quicker next one
+ * beyond one beat; one that is more than a beat late starts the beat again. Engines time movement by the clock (Unity's deltaTime,
+ * Swappy's frame timing), so a game plays at the same speed, with fewer pictures. */
+static _Atomic int g_frame_limit;
+void husk_native_set_frame_limit(int fps)
+{
+    int v = fps > 0 ? (fps > 240 ? 240 : fps) : 0;
+    if (atomic_exchange(&g_frame_limit, v) != v) tl_log_line("display: frame limit %s%d", v ? "" : "off ", v);
+}
+
+void tl_frame_pace(void)
+{
+    static _Thread_local uint64_t next_ns;
+    int fps = atomic_load_explicit(&g_frame_limit, memory_order_relaxed);
+    if (fps <= 0) { next_ns = 0; return; }
+    const uint64_t period = 1000000000ull / (uint64_t)fps;
+    struct timespec ts;
+    clock_gettime(CLOCK_MONOTONIC, &ts);
+    uint64_t now = (uint64_t)ts.tv_sec * 1000000000ull + (uint64_t)ts.tv_nsec;
+    if (next_ns == 0 || now >= next_ns + period) { next_ns = now + period; return; }
+    if (now < next_ns) {
+        uint64_t wait = next_ns - now;
+        struct timespec w = { (time_t)(wait / 1000000000ull), (long)(wait % 1000000000ull) };
+        while (nanosleep(&w, &w) != 0 && errno == EINTR) {}
+    }
+    next_ns += period;
+}
+
+/* What a game's own log costs the game: every line it writes is formatted and written to two files on the game's own thread, then
+ * read back and written once more on Husk's log thread. A few lines a second cost nothing; a game that writes the same line every
+ * frame, or hundreds a second, spends time on it that its frames could have had. So, unless "Show Debug Messages" is on:
+ *  - a line that repeats the one before is counted, not written, and the count is written when a different line comes (or every
+ *    500 repeats);
+ *  - past the first 20 seconds, which are what a game that fails to start leaves behind, at most 100 info and warning lines a second
+ *    are written, and the number left out is written once the second is over. Errors and fatal lines always come through. */
+static pthread_mutex_t g_emit_lock = PTHREAD_MUTEX_INITIALIZER;
+static uint64_t g_emit_last;          /* hash of the last line written */
+static unsigned g_emit_repeats;       /* times it came again, not written */
+static uint64_t g_emit_first_ns, g_emit_sec;
+static unsigned g_emit_in_sec, g_emit_dropped;
+
+static uint64_t emit_hash(char p, const char *tag, const char *text)
+{
+    uint64_t h = 1469598103934665603ull;
+    h = (h ^ (uint8_t)p) * 1099511628211ull;
+    for (const char *c = tag; *c; c++) h = (h ^ (uint8_t)*c) * 1099511628211ull;
+    h = (h ^ 0x1f) * 1099511628211ull;
+    for (const char *c = text; *c; c++) h = (h ^ (uint8_t)*c) * 1099511628211ull;
+    return h;
+}
+
 static void log_emit(int prio, const char *tag, const char *text)
 {
     if (!log_wanted(prio)) return;
     static const char letters[] = "??VDIWEF";
     char p = (prio >= 0 && prio < 8) ? letters[prio] : '?';
-    tl_log_line("%c/%s: %s", p, tag ? tag : "guest", text ? text : "");
+    const char *tg = tag ? tag : "guest", *tx = text ? text : "";
+    if (atomic_load_explicit(&g_guest_debug_log, memory_order_relaxed)) { tl_log_line("%c/%s: %s", p, tg, tx); return; }
+
+    struct timespec ts;
+    clock_gettime(CLOCK_MONOTONIC, &ts);
+    uint64_t now = (uint64_t)ts.tv_sec * 1000000000ull + (uint64_t)ts.tv_nsec;
+    uint64_t h = emit_hash(p, tg, tx);
+    unsigned repeats = 0, dropped = 0;
+    bool write_it = true;
+    pthread_mutex_lock(&g_emit_lock);
+    if (!g_emit_first_ns) g_emit_first_ns = now;
+    if (h == g_emit_last) {
+        write_it = false;
+        if (++g_emit_repeats >= 500) { repeats = g_emit_repeats; g_emit_repeats = 0; }
+    } else {
+        repeats = g_emit_repeats; g_emit_repeats = 0;
+        uint64_t sec = now / 1000000000ull;
+        if (sec != g_emit_sec) { dropped = g_emit_dropped; g_emit_dropped = 0; g_emit_in_sec = 0; g_emit_sec = sec; }
+        if (prio < 6 && now - g_emit_first_ns > 20000000000ull && ++g_emit_in_sec > 100) { write_it = false; g_emit_dropped++; }
+        else g_emit_last = h;   /* a line left out is not "the line above" for the repeats that follow */
+    }
+    pthread_mutex_unlock(&g_emit_lock);
+    if (repeats) tl_log_line("log: the game's line above came %u more time%s", repeats, repeats == 1 ? "" : "s");
+    if (dropped) tl_log_line("log: left out %u of the game's info lines in the last busy second (Show Debug Messages keeps all)", dropped);
+    if (write_it) tl_log_line("%c/%s: %s", p, tg, tx);
 }
 
 static int bionic___android_log_write(int prio, const char *tag, const char *text)

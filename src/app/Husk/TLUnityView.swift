@@ -978,6 +978,7 @@ struct TLCocosAttemptView: View {
             CrashReport.gameStarted(app)
             padLayout = PadLayout.load(app.id)
             husk_native_set_guest_debug_log(settings.debugLog)
+            husk_native_set_frame_limit(Int32(settings.frameLimit.rawValue))
             model.wantsLog = showLog && !uiHidden
             model.start()
         }
