@@ -23,6 +23,15 @@
         {
           "version": "3.4",
           "buildVersion": "149",
+          "date": "2026-12-25T21:21:18Z",
+          "localizedDescription": "iop4684's fork, build-18 (commit e1966ae).",
+          "downloadURL": "https://github.com/iop4684/Husk/releases/download/build-18/Husk.ipa",
+          "size": 113292106,
+          "minOSVersion": "15.5"
+        },
+        {
+          "version": "3.4",
+          "buildVersion": "149",
           "date": "2026-12-20T16:39:41Z",
           "localizedDescription": "iop4684's fork, build-17 (commit 7e109e9).",
           "downloadURL": "https://github.com/iop4684/Husk/releases/download/build-17/Husk.ipa",
@@ -63,15 +72,6 @@
           "localizedDescription": "iop4684's fork, build-13 (commit bc5ebfb).",
           "downloadURL": "https://github.com/iop4684/Husk/releases/download/build-13/Husk.ipa",
           "size": 112998446,
-          "minOSVersion": "15.5"
-        },
-        {
-          "version": "3.4",
-          "buildVersion": "149",
-          "date": "2026-12-15T17:20:27Z",
-          "localizedDescription": "iop4684's fork, build-12 (commit eca64da).",
-          "downloadURL": "https://github.com/iop4684/Husk/releases/download/build-12/Husk.ipa",
-          "size": 112982749,
           "minOSVersion": "15.5"
         }
       ]
