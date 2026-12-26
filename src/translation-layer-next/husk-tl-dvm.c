@@ -1398,6 +1398,8 @@ static jobj *new_array(tl_jclass *arrcls, int32_t n)
     } else {
         a = tl_jni_new_prim_array(name[1], (uint32_t)n);
     }
+    /* the memory was refused (tl_jni_new_*_array logged why): the caller throws OutOfMemoryError */
+    if (n > 0 && (a->kind == TL_K_OBJ_ARRAY ? a->oarr.v == NULL : a->arr.data == NULL)) return NULL;
     a->refs = 1u << 30;
     return a;
 }
@@ -1721,7 +1723,10 @@ dispatch:;
         THROW_IF((uint64_t)n * esz > (256ull << 20) &&
                  !dvm_throw("java/lang/OutOfMemoryError", "Failed to allocate a %llu byte allocation with 0 free bytes",
                             (unsigned long long)((uint64_t)n * esz)));
-        WL(regs, A4, new_array(ac, n));
+        jobj *na = new_array(ac, n);
+        THROW_IF(!na && !dvm_throw("java/lang/OutOfMemoryError", "Failed to allocate a %llu byte allocation",
+                                   (unsigned long long)((uint64_t)n * esz)));
+        WL(regs, A4, na);
         NEXT(2);
     }
     case 0x24: case 0x25: {                                        /* filled-new-array(/range) */
@@ -1729,6 +1734,7 @@ dispatch:;
         int count = range ? AA : B4;
         tl_jclass *ac = resolve_type(dex, FETCH(1));
         jobj *a = new_array(ac, count);
+        THROW_IF(!a && !dvm_throw("java/lang/OutOfMemoryError", "Failed to allocate an array of %d", count));
         uint16_t list = FETCH(2);
         for (int i = 0; i < count; i++) {
             int reg = range ? list + i : (i < 4 ? (list >> (4 * i)) & 0xF : A4);

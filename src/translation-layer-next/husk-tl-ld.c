@@ -28,6 +28,7 @@
 
 /* The project's log sink, and the bionic shim's surface. */
 void  tl_log_line(const char *fmt, ...);
+void  tl_mem_report(const char *why);
 void *tl_bionic_find(const char *name);
 bool  tl_bionic_is_system_lib(const char *soname);
 
@@ -319,6 +320,7 @@ static bool fetch_from_apks(const char *name, uint8_t **out, size_t *len)
             const uint8_t *data; size_t n; bool owned; char err[160];
             if (!tl_zip_data(&G.apks[i], e, (size_t)1 << 30, &data, &n, &owned, err, sizeof(err))) {
                 tl_log_line("ld: %s: %s", name, err);
+                { static int said; if (strstr(err, "out of memory") && said++ < 2) tl_mem_report("a library could not be unpacked"); }
                 return false;
             }
             if (!owned) {

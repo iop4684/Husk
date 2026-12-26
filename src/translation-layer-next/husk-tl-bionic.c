@@ -22,6 +22,8 @@
 #include <sys/sysctl.h>
 #include <sys/utsname.h>
 #include <time.h>
+#include <mach/mach.h>
+#include <os/proc.h>
 #include <unistd.h>
 
 #include "husk-tl-ld.h"
@@ -271,6 +273,62 @@ static int bionic___system_property_set(const char *name, const char *value) { (
 static _Atomic bool g_guest_debug_log;
 void husk_native_set_guest_debug_log(bool on) { atomic_store(&g_guest_debug_log, on); }
 static inline bool log_wanted(int prio) { return !(prio == 2 || prio == 3) || atomic_load_explicit(&g_guest_debug_log, memory_order_relaxed); }
+
+/* ---------------------------------------------------------------- memory report */
+
+/* Whether this process holds an entitlement, asked of the system (Security's SecTask, looked up at run time: the iOS SDK does not
+ * declare it). Under LiveContainer the process is LiveContainer's, so the answer is what the container it runs in was signed with:
+ * a second container is often signed without the memory entitlements the main one has. -1: could not tell. */
+static int has_entitlement(const char *name)
+{
+    typedef const void *(*create_fn)(CFAllocatorRef);
+    typedef CFTypeRef (*copy_fn)(const void *, CFStringRef, CFErrorRef *);
+    static create_fn create; static copy_fn copy;
+    if (!create) create = (create_fn)dlsym(RTLD_DEFAULT, "SecTaskCreateFromSelf");
+    if (!copy) copy = (copy_fn)dlsym(RTLD_DEFAULT, "SecTaskCopyValueForEntitlement");
+    if (!create || !copy) return -1;
+    const void *task = create(kCFAllocatorDefault);
+    if (!task) return -1;
+    CFStringRef key = CFStringCreateWithCString(kCFAllocatorDefault, name, kCFStringEncodingUTF8);
+    CFTypeRef v = key ? copy(task, key, NULL) : NULL;
+    int r = v && CFGetTypeID(v) == CFBooleanGetTypeID() && CFBooleanGetValue((CFBooleanRef)v) ? 1 : 0;
+    if (v) CFRelease(v);
+    if (key) CFRelease(key);
+    CFRelease((CFTypeRef)task);
+    return r;
+}
+
+/* How much memory and address space are left, in one log line: what a failed allocation needs to say whether memory ran out
+ * (jetsam's limit) or address space did (a few GiB without the extended-virtual-addressing entitlement). */
+void tl_mem_report(const char *why)
+{
+    task_vm_info_data_t vi; mach_msg_type_number_t cnt = TASK_VM_INFO_COUNT;
+    bool vm_ok = task_info(mach_task_self(), TASK_VM_INFO, (task_info_t)&vi, &cnt) == KERN_SUCCESS;
+    uint64_t lo = vm_ok && vi.min_address ? vi.min_address : 0x100000000ull, hi = vm_ok && vi.max_address ? vi.max_address : 0;
+    /* the largest stretch of addresses nothing is mapped in, between the lowest and the highest address this process may use */
+    uint64_t gap = 0, mapped = 0, prev = lo;
+    for (vm_address_t a = (vm_address_t)lo;;) {
+        vm_size_t sz = 0; vm_region_basic_info_data_64_t info; mach_msg_type_number_t ic = VM_REGION_BASIC_INFO_COUNT_64; mach_port_t obj;
+        if (vm_region_64(mach_task_self(), &a, &sz, VM_REGION_BASIC_INFO_64, (vm_region_info_t)&info, &ic, &obj) != KERN_SUCCESS) break;
+        if ((uint64_t)a > prev && (uint64_t)a - prev > gap) gap = (uint64_t)a - prev;
+        mapped += sz;
+        prev = (uint64_t)a + sz;
+        if (sz == 0 || (hi && prev >= hi)) break;
+        a = (vm_address_t)prev;
+    }
+    if (hi > prev && hi - prev > gap) gap = hi - prev;
+    static int evva = -2, iml = -2;
+    if (evva == -2) { evva = has_entitlement("com.apple.developer.kernel.extended-virtual-addressing"); iml = has_entitlement("com.apple.developer.kernel.increased-memory-limit"); }
+    tl_log_line("memory: %s: footprint %llu MiB, %zu MiB left before jetsam; address space %.1f GiB mapped of %.1f GiB, largest free %.1f GiB; "
+                "extended virtual addressing %s, increased memory limit %s",
+                why ? why : "now", vm_ok ? (unsigned long long)(vi.phys_footprint >> 20) : 0ull, os_proc_available_memory() >> 20,
+                mapped / 1073741824.0, hi > lo ? (hi - lo) / 1073741824.0 : 0.0, gap / 1073741824.0,
+                evva < 0 ? "unknown" : evva ? "yes" : "NO", iml < 0 ? "unknown" : iml ? "yes" : "NO");
+    if (evva == 0 || iml == 0)
+        tl_log_line("memory: this copy of Husk was signed without %s%s%s. Big games may run out of memory or address space; in LiveContainer, open Husk "
+                    "from the main container, whose signature has them.",
+                    evva == 0 ? "extended virtual addressing" : "", evva == 0 && iml == 0 ? " and " : "", iml == 0 ? "the increased memory limit" : "");
+}
 
 /* ---------------------------------------------------------------- frame limit */
 

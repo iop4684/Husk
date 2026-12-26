@@ -103,6 +103,17 @@ if [ -f "$APP_PLIST" ]; then
     git -C "$HUSK_ROOT" diff --quiet 2>/dev/null || COMMIT="$COMMIT-dirty"
     plutil -replace HuskBuildCommit -string "$COMMIT" "$APP_PLIST"
     plutil -replace HuskBuildDate -string "$(date -u '+%Y-%m-%d %H:%M UTC')" "$APP_PLIST"
+    # Each GitHub build gets its own build number (149.<run>, the same <run> as its build-<run> release), so Settings, crash
+    # reports and the install source tell one build from another, and a source shows a newer build as an update.
+    if [ -n "${GITHUB_RUN_NUMBER:-}" ]; then
+        BASE="$(/usr/libexec/PlistBuddy -c "Print :CFBundleVersion" "$APP_PLIST" 2>/dev/null | cut -d. -f1)"
+        plutil -replace CFBundleVersion -string "${BASE:-149}.${GITHUB_RUN_NUMBER}" "$APP_PLIST"
+        # its extensions carry the same number, as iOS expects of an app's extensions
+        for ext in "$(dirname "$APP_PLIST")"/PlugIns/*.appex/Info.plist; do
+            [ -f "$ext" ] && plutil -replace CFBundleVersion -string "${BASE:-149}.${GITHUB_RUN_NUMBER}" "$ext"
+        done
+        echo "==> build number ${BASE:-149}.${GITHUB_RUN_NUMBER}"
+    fi
     echo "==> stamped build $COMMIT"
 fi
 

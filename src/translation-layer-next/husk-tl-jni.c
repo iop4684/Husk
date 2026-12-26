@@ -204,6 +204,14 @@ jobj *tl_jni_new_prim_array(char etype, uint32_t len)
     jobj *o = obj_alloc(TL_K_PRIM_ARRAY, tl_jni_class(cn));
     o->arr.esz = esz_of(etype); o->arr.etype = etype; o->arr.len = len;
     o->arr.data = calloc(len ? len : 1, o->arr.esz);
+    /* Out of memory or address space: an empty array, never one whose data is NULL (System.arraycopy into it crashed Husk). The
+     * interpreter's new-array checks for this and throws OutOfMemoryError as ART would. */
+    if (!o->arr.data) {
+        static _Atomic int said;
+        char why[96]; snprintf(why, sizeof(why), "a %llu-byte array could not be allocated", (unsigned long long)len * o->arr.esz);
+        if (atomic_fetch_add(&said, 1) < 3) tl_mem_report(why);
+        o->arr.len = 0;
+    }
     return o;
 }
 
@@ -214,6 +222,12 @@ jobj *tl_jni_new_obj_array(tl_jclass *elem, uint32_t len)
     jobj *o = obj_alloc(TL_K_OBJ_ARRAY, tl_jni_class(cn));
     o->oarr.len = len;
     o->oarr.v = calloc(len ? len : 1, sizeof(jobj *));
+    if (!o->oarr.v) {
+        static _Atomic int said;
+        char why[96]; snprintf(why, sizeof(why), "an array of %u references could not be allocated", len);
+        if (atomic_fetch_add(&said, 1) < 3) tl_mem_report(why);
+        o->oarr.len = 0;
+    }
     return o;
 }
 

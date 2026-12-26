@@ -786,6 +786,7 @@ NAT(Thread_nativeCreate)
         rc = pthread_create(&th, &at, thread_main, s);
         if (rc == 0 || sz <= (1u << 20)) break;
         tl_log_line("dvm: a thread with a %zu MiB stack was refused (%d); trying a smaller one", sz >> 20, rc);
+        { static int said; if (!said++) tl_mem_report("a thread's stack was refused"); }
         atomic_store(&stack, sz / 4 < (1u << 20) ? (1u << 20) : sz / 4);
     }
     pthread_attr_destroy(&at);

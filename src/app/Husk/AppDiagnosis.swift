@@ -113,6 +113,18 @@ struct AppDiagnosis: Identifiable, Equatable {
                                 evidence: l)
         }
 
+        // This copy of Husk runs without the memory entitlements (tl_mem_report says so at launch), and something then could not be
+        // allocated: a library, an array, a thread's stack. Under LiveContainer a second container is often signed without them.
+        if let warn = lines.first(where: { $0.contains("memory: this copy of Husk was signed without") }),
+           let fail = lines.first(where: { $0.contains("out of memory inflating") || $0.contains("could not be allocated")
+                                            || $0.contains("stack was refused") || $0.contains("OutOfMemoryError") }) {
+            return AppDiagnosis(kind: .outOfAddressSpace, title: "Not enough memory in this container",
+                                detail: "This copy of Husk was signed without the extra memory and address space a big game needs, so the "
+                                    + "game could not get the memory it asked for. In LiveContainer, open Husk from the main container, "
+                                    + "which has them, and start the game again.",
+                                evidence: warn + "\n" + fail)
+        }
+
         // Out of address space, not memory: a reservation of address space was refused (an allocator's PROT_NONE mmap failing with
         // ENOMEM), and the engine gave up. Unity's own allocators reserve 256 MiB regions, as 512 MiB each, far ahead of use; an iOS
         // app without the extended-virtual-addressing entitlement has a few GiB of address space, and installs re-signed with their

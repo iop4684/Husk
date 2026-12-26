@@ -292,6 +292,9 @@ static void *launch_thread(void *arg)
         tl_log_sink_fd = open(path, O_WRONLY | O_CREAT | O_TRUNC | O_APPEND, 0644);
     }
     install_crash_reporter();
+    /* What the game starts with: whether a later "out of memory" is jetsam's limit or the address space, and whether this copy of
+     * Husk holds the memory entitlements at all (a second LiveContainer may not). */
+    tl_mem_report("at launch");
     tl_hle_set_ca_bundle(A.ca);
 
     /* Controllers go to the engine that is running. (GameActivity registers its own as it starts.) */

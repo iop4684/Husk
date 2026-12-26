@@ -95,6 +95,8 @@ const char *tl_sysprop(const char *name);
 void tl_log_line(const char *fmt, ...);
 /* Called just before a frame is presented (eglSwapBuffers, vkQueuePresentKHR): waits as long as the frame limit asks. */
 void tl_frame_pace(void);
+/* One log line: footprint, memory left before jetsam, address space used and free, and whether the memory entitlements are held. */
+void tl_mem_report(const char *why);
 
 /* A one-line note, once per distinct text, for things that are stubbed. */
 void tl_note_once(const char *what);
